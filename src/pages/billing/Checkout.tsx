@@ -12,22 +12,19 @@ import { Link } from 'react-router-dom';
 import { PageHead } from '../../components/shell/PageHead';
 import {
   listBillingPlans,
+  listPaymentGateways,
   createCheckoutSession,
   getCurrentSubscription,
   type BillingPlan,
   type Subscription,
+  type PaymentProvider,
 } from '../../api/billing/billing.api';
+import { PaymentGatewayChooser } from './PaymentGatewayChooser';
 
 // ── Icons ─────────────────────────────────────────────────────────────────────
 const IC_CHECK = (
   <svg viewBox="0 0 24 24" width={16} height={16} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M5 12l5 5L20 7" />
-  </svg>
-);
-const IC_STRIPE = (
-  <svg className="ax-btn__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2z"/>
-    <path d="M9.5 9.5c0-1.1.9-2 2-2h1.5a2 2 0 0 1 0 4h-1a2 2 0 0 0 0 4H14"/>
   </svg>
 );
 const IC_BACK = (
@@ -41,6 +38,7 @@ const SUB_STATUS: Record<string, { bg: string; fg: string; label: string }> = {
   active:    { bg: 'color-mix(in oklch,var(--ax-viz-emerald) 15%,transparent)', fg: 'var(--ax-viz-emerald)',   label: 'Active' },
   trialing:  { bg: 'color-mix(in oklch,var(--ax-viz-cyan) 15%,transparent)',    fg: 'var(--ax-viz-cyan)',      label: 'Trial' },
   past_due:  { bg: 'color-mix(in oklch,var(--ax-warning-500) 15%,transparent)', fg: 'var(--ax-warning-500)',   label: 'Past Due' },
+  pending:   { bg: 'color-mix(in oklch,var(--ax-warning-500) 15%,transparent)', fg: 'var(--ax-warning-500)',   label: 'Payment pending' },
   cancelled: { bg: 'color-mix(in oklch,var(--ax-danger-500) 12%,transparent)',  fg: 'var(--ax-danger-500)',    label: 'Cancelled' },
   none:      { bg: 'var(--ax-surface-subtle)',                                   fg: 'var(--ax-text-muted)',    label: 'No subscription' },
 };
@@ -92,16 +90,18 @@ function ActiveSubscriptionBanner({ sub }: { sub: Subscription }) {
           <p style={{ margin: 0, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)', textTransform: 'uppercase', letterSpacing: '.05em' }}>Period end</p>
           <p style={{ margin: '4px 0 0', color: 'var(--ax-text)' }}>{fmt(sub.currentPeriodEnd)}</p>
         </div>
-        {sub.stripeSubscriptionId && (
+        {sub.gatewaySubscriptionId && (
           <div>
-            <p style={{ margin: 0, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)', textTransform: 'uppercase', letterSpacing: '.05em' }}>Stripe ID</p>
-            <p style={{ margin: '4px 0 0', fontFamily: 'var(--ax-font-mono)', fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)' }}>{sub.stripeSubscriptionId}</p>
+            <p style={{ margin: 0, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)', textTransform: 'uppercase', letterSpacing: '.05em' }}>{sub.gatewayProvider ?? 'Payment'} subscription ID</p>
+            <p style={{ margin: '4px 0 0', fontFamily: 'var(--ax-font-mono)', fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)' }}>{sub.gatewaySubscriptionId}</p>
           </div>
         )}
         {sub.cancelAtPeriodEnd && (
           <div style={{ gridColumn: '1/-1' }}>
             <p style={{ margin: 0, fontSize: 'var(--ax-text-sm)', color: 'var(--ax-warning-500)' }}>
-              ⚠ Cancellation scheduled — remains active until {fmt(sub.currentPeriodEnd)}.
+              ⚠ {sub.gatewayProvider === 'paypal'
+                ? 'Your PayPal subscription has been cancelled.'
+                : `Cancellation scheduled — remains active until ${fmt(sub.currentPeriodEnd)}.`}
             </p>
           </div>
         )}
@@ -126,7 +126,8 @@ function PlanCard({
   const currencySymbol =
     plan.priceCurrency === 'USD' ? '$' :
     plan.priceCurrency === 'EUR' ? '€' :
-    plan.priceCurrency === 'GBP' ? '£' : '';
+    plan.priceCurrency === 'GBP' ? '£' :
+    plan.priceCurrency === 'INR' ? '₹' : '';
 
   return (
     <div
@@ -202,8 +203,7 @@ function PlanCard({
           onClick={() => !isCurrent && onCheckout(plan)}
         >
           <span className="ax-btn__spinner" aria-hidden="true" />
-          {IC_STRIPE}
-          <span className="ax-btn__label">{isCurrent ? 'Current plan' : 'Subscribe'}</span>
+          <span className="ax-btn__label">{isCurrent ? 'Current plan' : 'Upgrade'}</span>
         </button>
       </div>
     </div>
@@ -216,16 +216,19 @@ export function BillingCheckout() {
   const [sub, setSub]                 = useState<Subscription | null>(null);
   const [loading, setLoading]         = useState(true);
   const [checkingOut, setCheckingOut] = useState<string | null>(null);
+  const [paymentProviders, setPaymentProviders] = useState<PaymentProvider[]>([]);
+  const [selectedPlan, setSelectedPlan] = useState<BillingPlan | null>(null);
   const [toast, setToast]             = useState('');
   const [loadError, setLoadError]     = useState('');
 
   useEffect(() => {
-    Promise.allSettled([listBillingPlans(), getCurrentSubscription()])
-      .then(([plansResult, subResult]) => {
+    Promise.allSettled([listBillingPlans(), getCurrentSubscription(), listPaymentGateways()])
+      .then(([plansResult, subResult, gatewaysResult]) => {
         if (plansResult.status === 'fulfilled') setPlans(plansResult.value);
         if (subResult.status === 'fulfilled') setSub(subResult.value);
+        if (gatewaysResult.status === 'fulfilled') setPaymentProviders(gatewaysResult.value);
 
-        const errors = [plansResult, subResult].flatMap((r) =>
+        const errors = [plansResult, subResult, gatewaysResult].flatMap((r) =>
           r.status === 'rejected'
             ? [r.reason instanceof Error ? r.reason.message : 'Unable to load billing data.']
             : [],
@@ -240,29 +243,39 @@ export function BillingCheckout() {
     setTimeout(() => setToast(''), 4000);
   }
 
-  async function handleCheckout(plan: BillingPlan) {
+  async function handleCheckout(plan: BillingPlan, provider: PaymentProvider) {
     setCheckingOut(plan.id);
     try {
-      const session = await createCheckoutSession(plan.id);
+      const session = await createCheckoutSession(plan.id, provider);
       if (session.url) {
         window.location.href = session.url;
       } else {
-        showToast('No redirect URL returned — please check your Stripe configuration.');
+        showToast(`No checkout URL returned by ${provider}.`);
       }
-    } catch {
-      showToast('Failed to create checkout session. Please try again.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Failed to create checkout session.');
     } finally {
       setCheckingOut(null);
+      setSelectedPlan(null);
     }
   }
 
   const currentPlanId =
-    sub && sub.status !== 'cancelled' && sub.status !== 'none' ? sub.planId : null;
+    sub && ['active', 'trialing', 'past_due'].includes(sub.status) ? sub.planId : null;
 
   const isActiveSubscription = sub && (sub.status === 'active' || sub.status === 'trialing');
 
   return (
     <>
+      {selectedPlan && (
+        <PaymentGatewayChooser
+          planName={selectedPlan.name}
+          providers={paymentProviders}
+          checkingOut={checkingOut === selectedPlan.id}
+          onChoose={(provider) => void handleCheckout(selectedPlan, provider)}
+          onClose={() => setSelectedPlan(null)}
+        />
+      )}
       {/* ── Toast ─────────────────────────────────────────────────────── */}
       {toast && (
         <div
@@ -282,7 +295,7 @@ export function BillingCheckout() {
       {/* ── Page header ───────────────────────────────────────────────── */}
       <PageHead
         title="Choose a Plan"
-        subtitle="Select a plan below to proceed to Stripe Checkout."
+        subtitle="Select a plan, then choose your preferred payment provider."
         actions={
           <Link to="/billing" className="ax-btn ax-btn--secondary">
             {IC_BACK}
@@ -307,7 +320,7 @@ export function BillingCheckout() {
           Available Plans
         </h2>
         <p style={{ margin: '4px 0 0', fontSize: 'var(--ax-text-sm)', color: 'var(--ax-text-muted)' }}>
-          Clicking Subscribe will open Stripe Checkout to complete payment.
+          Choose a payment provider after selecting a plan. Paid plans renew automatically.
         </p>
       </div>
 
@@ -338,7 +351,7 @@ export function BillingCheckout() {
               key={p.id}
               plan={p}
               isCurrent={p.id === currentPlanId}
-              onCheckout={handleCheckout}
+              onCheckout={setSelectedPlan}
               checkingOut={checkingOut}
             />
           ))}

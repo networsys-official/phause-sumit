@@ -12,14 +12,33 @@ import { useEffect, useState } from 'react';
 import { PageHead } from '../../components/shell/PageHead';
 import {
   listBillingPlans,
+  listPaymentGateways,
   createBillingPlan,
   createCheckoutSession,
   getCurrentSubscription,
+  getBillingUsage,
+  getBillingDetails,
+  updateBillingDetails,
+  getPaymentMethods,
+  openPaymentMethodPortal,
+  setDefaultPaymentMethod,
+  removePaymentMethod,
+  getBillingInvoices,
+  getBillingReceipt,
+  getBillingStatement,
+  changeBillingPlan,
+  selectFreeBillingPlan,
   cancelSubscription,
   type BillingPlan,
   type Subscription,
   type BillingPlanFormValues,
+  type PaymentProvider,
+  type BillingDetails,
+  type BillingInvoice,
+  type BillingUsage,
+  type PaymentMethodsResponse,
 } from '../../api/billing/billing.api';
+import { PaymentGatewayChooser } from './PaymentGatewayChooser';
 import { ApiError } from '../../api/client';
 import { useApiErrorHandler } from '../../hooks/useApiErrorHandler';
 
@@ -27,14 +46,24 @@ import { useApiErrorHandler } from '../../hooks/useApiErrorHandler';
 const IC_PLUS   = <svg className="ax-btn__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>;
 const IC_CLOSE  = <svg className="ax-btn__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>;
 const IC_CHECK  = <svg viewBox="0 0 24 24" width={16} height={16} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7" /></svg>;
-const IC_STRIPE = <svg className="ax-btn__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2z"/><path d="M9.5 9.5c0-1.1.9-2 2-2h1.5a2 2 0 0 1 0 4h-1a2 2 0 0 0 0 4H14"/></svg>;
 const IC_CANCEL = <svg className="ax-btn__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>;
+const EMPTY_BILLING_DETAILS: BillingDetails = {
+  billingName: '',
+  billingEmail: '',
+  billingAddressLine1: '',
+  billingAddressLine2: '',
+  billingCity: '',
+  billingPostalCode: '',
+  billingCountry: '',
+  taxId: '',
+};
 
 // ── Status badge ──────────────────────────────────────────────────────────────
 const SUB_STATUS: Record<string, { bg: string; fg: string; label: string }> = {
   active:    { bg:'color-mix(in oklch,var(--ax-viz-emerald) 15%,transparent)', fg:'var(--ax-viz-emerald)', label:'Active' },
   trialing:  { bg:'color-mix(in oklch,var(--ax-viz-cyan) 15%,transparent)',    fg:'var(--ax-viz-cyan)',    label:'Trial' },
   past_due:  { bg:'color-mix(in oklch,var(--ax-warning-500) 15%,transparent)', fg:'var(--ax-warning-500)',label:'Past Due' },
+  pending:   { bg:'color-mix(in oklch,var(--ax-warning-500) 15%,transparent)', fg:'var(--ax-warning-500)',label:'Payment pending' },
   cancelled: { bg:'color-mix(in oklch,var(--ax-danger-500) 12%,transparent)',  fg:'var(--ax-danger-500)', label:'Cancelled' },
   none:      { bg:'var(--ax-surface-subtle)', fg:'var(--ax-text-muted)', label:'No subscription' },
 };
@@ -192,7 +221,7 @@ function PlanCard({
         </div>
         <div style={{ display:'flex', alignItems:'baseline', gap:'var(--ax-space-1)' }}>
           <span style={{ fontSize:'var(--ax-text-3xl)', fontWeight:'var(--ax-weight-bold)', color:'var(--ax-text-strong)', fontVariantNumeric:'tabular-nums' }}>
-            {plan.priceCurrency === 'USD' ? '$' : plan.priceCurrency === 'EUR' ? '€' : plan.priceCurrency === 'GBP' ? '£' : ''}{plan.priceMonthly}
+            {plan.priceCurrency === 'USD' ? '$' : plan.priceCurrency === 'EUR' ? '€' : plan.priceCurrency === 'GBP' ? '£' : plan.priceCurrency === 'INR' ? '₹' : ''}{plan.priceMonthly}
           </span>
           <span style={{ fontSize:'var(--ax-text-sm)', color:'var(--ax-text-muted)' }}>/ month</span>
         </div>
@@ -224,8 +253,7 @@ function PlanCard({
           onClick={() => !isCurrent && onCheckout(plan)}
         >
           <span className="ax-btn__spinner" aria-hidden="true" />
-          {IC_STRIPE}
-          <span className="ax-btn__label">{isCurrent ? 'Current plan' : 'Subscribe'}</span>
+          <span className="ax-btn__label">{isCurrent ? 'Current plan' : 'Upgrade'}</span>
         </button>
       </div>
     </div>
@@ -262,14 +290,14 @@ function SubscriptionCard({ sub, onCancel, cancelling }: {
           <p style={{ margin:0, fontSize:'var(--ax-text-xs)', color:'var(--ax-text-subtle)', textTransform:'uppercase', letterSpacing:'.05em' }}>Period end</p>
           <p style={{ margin:'4px 0 0', color:'var(--ax-text)' }}>{fmt(sub.currentPeriodEnd)}</p>
         </div>
-        {sub.stripeSubscriptionId && (
+        {sub.gatewaySubscriptionId && (
           <div>
-            <p style={{ margin:0, fontSize:'var(--ax-text-xs)', color:'var(--ax-text-subtle)', textTransform:'uppercase', letterSpacing:'.05em' }}>Stripe ID</p>
-            <p style={{ margin:'4px 0 0', fontFamily:'var(--ax-font-mono)', fontSize:'var(--ax-text-xs)', color:'var(--ax-text-subtle)' }}>{sub.stripeSubscriptionId}</p>
+            <p style={{ margin:0, fontSize:'var(--ax-text-xs)', color:'var(--ax-text-subtle)', textTransform:'uppercase', letterSpacing:'.05em' }}>{sub.gatewayProvider ?? 'Payment'} subscription ID</p>
+            <p style={{ margin:'4px 0 0', fontFamily:'var(--ax-font-mono)', fontSize:'var(--ax-text-xs)', color:'var(--ax-text-subtle)' }}>{sub.gatewaySubscriptionId}</p>
           </div>
         )}
       </div>
-      {sub.status === 'active' && !sub.cancelAtPeriodEnd && (
+      {(sub.status === 'active' || sub.status === 'pending') && !sub.cancelAtPeriodEnd && (
         <div className="ax-card__footer ax-cluster" style={{ justifyContent:'flex-end' }}>
           <button
             type="button"
@@ -286,7 +314,9 @@ function SubscriptionCard({ sub, onCancel, cancelling }: {
       {sub.cancelAtPeriodEnd && (
         <div className="ax-card__footer">
           <p style={{ margin:0, fontSize:'var(--ax-text-sm)', color:'var(--ax-warning-500)' }}>
-            ⚠ Your subscription will cancel at the end of the current billing period ({fmt(sub.currentPeriodEnd)}).
+            ⚠ {sub.gatewayProvider === 'paypal'
+              ? 'Your PayPal subscription has been cancelled.'
+              : `Your subscription will cancel at the end of the current billing period (${fmt(sub.currentPeriodEnd)}).`}
           </p>
         </div>
       )}
@@ -301,27 +331,55 @@ export function Billing() {
   const [loading, setLoading]       = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [checkingOut, setCheckingOut] = useState<string | null>(null);
+  const [paymentProviders, setPaymentProviders] = useState<PaymentProvider[]>([]);
+  const [selectedPlan, setSelectedPlan] = useState<BillingPlan | null>(null);
   const [cancelling, setCancelling]   = useState(false);
   const [toast, setToast]             = useState('');
   const [loadError, setLoadError]     = useState('');
+  const [usage, setUsage] = useState<BillingUsage | null>(null);
+  const [billingDetails, setBillingDetails] = useState<BillingDetails>(EMPTY_BILLING_DETAILS);
+  const [billingDraft, setBillingDraft] = useState<BillingDetails>(EMPTY_BILLING_DETAILS);
+  const [editingDetails, setEditingDetails] = useState(false);
+  const [savingDetails, setSavingDetails] = useState(false);
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethodsResponse | null>(null);
+  const [invoices, setInvoices] = useState<BillingInvoice[]>([]);
+  const [invoiceAction, setInvoiceAction] = useState('');
+  const [changingPlan, setChangingPlan] = useState(false);
   const handleApiError = useApiErrorHandler();
 
   useEffect(() => {
-    Promise.allSettled([listBillingPlans(), getCurrentSubscription()]).then(([plansResult, subscriptionResult]) => {
+    Promise.allSettled([
+      listBillingPlans(),
+      getCurrentSubscription(),
+      listPaymentGateways(),
+      getBillingUsage(),
+      getBillingDetails(),
+      getPaymentMethods(),
+      getBillingInvoices(),
+    ]).then(([plansResult, subscriptionResult, gatewaysResult, usageResult, detailsResult, methodsResult, invoicesResult]) => {
       if (plansResult.status === 'fulfilled') setPlans(plansResult.value);
       if (subscriptionResult.status === 'fulfilled') setSub(subscriptionResult.value);
+      if (gatewaysResult.status === 'fulfilled') setPaymentProviders(gatewaysResult.value);
+      if (usageResult.status === 'fulfilled') setUsage(usageResult.value);
+      if (detailsResult.status === 'fulfilled') {
+        setBillingDetails(detailsResult.value);
+        setBillingDraft(detailsResult.value);
+      }
+      if (methodsResult.status === 'fulfilled') setPaymentMethods(methodsResult.value);
+      if (invoicesResult.status === 'fulfilled') setInvoices(invoicesResult.value);
 
       // Redirect on 401
-      for (const result of [plansResult, subscriptionResult]) {
+      for (const result of [plansResult, subscriptionResult, gatewaysResult, usageResult, detailsResult, methodsResult, invoicesResult]) {
         if (result.status === 'rejected' && result.reason instanceof ApiError && result.reason.status === 401) {
           handleApiError(result.reason);
           return;
         }
       }
 
-      const errors = [plansResult, subscriptionResult].flatMap((result) => result.status === 'rejected'
-        ? [result.reason instanceof Error ? result.reason.message : 'Unable to load billing data.']
-        : []);
+      const errors = [plansResult, subscriptionResult, gatewaysResult, usageResult, detailsResult, methodsResult, invoicesResult]
+        .flatMap((result) => result.status === 'rejected'
+          ? [result.reason instanceof Error ? result.reason.message : 'Unable to load billing data.']
+          : []);
       setLoadError(errors.join(' '));
     }).finally(() => setLoading(false));
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -332,36 +390,181 @@ export function Billing() {
     setTimeout(() => setToast(''), 4000);
   }
 
+  function downloadFile(filename: string, content: string, contentType: string) {
+    const url = URL.createObjectURL(new Blob([content], { type: contentType }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleSaveBillingDetails(event: React.FormEvent) {
+    event.preventDefault();
+    setSavingDetails(true);
+    try {
+      const updated = await updateBillingDetails(billingDraft);
+      setBillingDetails(updated);
+      setBillingDraft(updated);
+      setEditingDetails(false);
+      showToast('Billing details saved.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Failed to save billing details.');
+    } finally {
+      setSavingDetails(false);
+    }
+  }
+
+  async function handleAddPaymentMethod() {
+    try {
+      window.location.href = await openPaymentMethodPortal();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Unable to open payment methods.');
+    }
+  }
+
+  async function handleSetDefault(methodId: string) {
+    setInvoiceAction(methodId);
+    try {
+      await setDefaultPaymentMethod(methodId);
+      setPaymentMethods(await getPaymentMethods());
+      showToast('Default payment method updated.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Unable to update payment method.');
+    } finally {
+      setInvoiceAction('');
+    }
+  }
+
+  async function handleRemoveMethod(methodId: string) {
+    if (!window.confirm('Remove this saved payment method?')) return;
+    setInvoiceAction(methodId);
+    try {
+      await removePaymentMethod(methodId);
+      setPaymentMethods(await getPaymentMethods());
+      showToast('Payment method removed.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Unable to remove payment method.');
+    } finally {
+      setInvoiceAction('');
+    }
+  }
+
+  async function handleDownloadStatement() {
+    setInvoiceAction('statement');
+    try {
+      const statement = await getBillingStatement();
+      downloadFile(statement.filename, statement.content, statement.contentType);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Unable to download statement.');
+    } finally {
+      setInvoiceAction('');
+    }
+  }
+
+  async function handleDownloadReceipt(invoice: BillingInvoice) {
+    if (invoice.receiptUrl) {
+      window.open(invoice.receiptUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (!invoice.paymentId) {
+      showToast('A receipt is not available for this invoice.');
+      return;
+    }
+    setInvoiceAction(invoice.paymentId);
+    try {
+      const receipt = await getBillingReceipt(invoice.paymentId);
+      const content = [
+        ['Invoice', receipt.id],
+        ['Date', receipt.date],
+        ['Description', receipt.description],
+        ['Amount', `${receipt.amount.toFixed(2)} ${receipt.currency}`],
+        ['Status', receipt.status],
+        ['Payment provider', receipt.provider],
+      ].map(([label, value]) => `"${label}","${value.replace(/"/g, '""')}"`).join('\r\n');
+      downloadFile(`receipt-${receipt.id.replace(/[^a-zA-Z0-9_-]/g, '-')}.csv`, content, 'text/csv');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Unable to download receipt.');
+    } finally {
+      setInvoiceAction('');
+    }
+  }
+
   function onPlanCreated(p: BillingPlan) {
     setPlans((prev) => [...prev, p]);
     setShowCreate(false);
     showToast(`Plan "${p.name}" created successfully.`);
   }
 
-  async function handleCheckout(plan: BillingPlan) {
+  async function handleCheckout(plan: BillingPlan, provider: PaymentProvider) {
     setCheckingOut(plan.id);
     try {
-      const session = await createCheckoutSession(plan.id);
+      const session = await createCheckoutSession(plan.id, provider);
       if (session.url) {
         window.location.href = session.url;
       } else {
-        showToast('Checkout session created. No redirect URL returned — check Stripe config.');
+        showToast(`No checkout URL returned by ${provider}.`);
       }
-    } catch {
-      showToast('Failed to create checkout session. Please try again.');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Failed to create checkout session.');
     } finally {
       setCheckingOut(null);
+      setSelectedPlan(null);
     }
   }
 
+  async function handlePlanSelection(plan: BillingPlan) {
+    if (sub?.status === 'active' && sub.gatewaySubscriptionId) {
+      if (plan.priceMonthly <= 0) {
+        showToast('Cancel the current paid subscription before moving to the Free plan.');
+        return;
+      }
+      if (sub.gatewayProvider !== 'stripe') {
+        showToast(`Plan changes for ${sub.gatewayProvider ?? 'this provider'} are not supported in-app. Contact support or manage the subscription with the provider.`);
+        return;
+      }
+      setChangingPlan(true);
+      try {
+        await changeBillingPlan(plan.id);
+        showToast('Plan change requested. Your subscription updates after Stripe confirms payment.');
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : 'Unable to change plan.');
+      } finally {
+        setChangingPlan(false);
+      }
+      return;
+    }
+
+    if (plan.priceMonthly <= 0) {
+      setChangingPlan(true);
+      try {
+        await selectFreeBillingPlan(plan.id);
+        setSub(await getCurrentSubscription());
+        showToast('Free plan selected.');
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : 'Unable to select plan.');
+      } finally {
+        setChangingPlan(false);
+      }
+      return;
+    }
+    setSelectedPlan(plan);
+  }
+
   async function handleCancel() {
-    if (!window.confirm('Are you sure you want to cancel your subscription? It will remain active until the end of the billing period.')) return;
+    const paypal = sub?.gatewayProvider === 'paypal';
+    const confirmation = paypal
+      ? 'Are you sure you want to cancel your PayPal subscription? PayPal cancellation takes effect immediately.'
+      : 'Are you sure you want to cancel your subscription? It will remain active until the end of the billing period.';
+    if (!window.confirm(confirmation)) return;
     setCancelling(true);
     try {
       if (!sub) return;
       const updated = await cancelSubscription(sub.id);
       setSub(updated);
-      showToast('Subscription cancellation scheduled at period end.');
+      showToast(paypal
+        ? 'PayPal subscription cancelled.'
+        : 'Subscription cancellation scheduled at period end.');
     } catch {
       showToast('Failed to cancel subscription. Please try again.');
     } finally {
@@ -369,10 +572,19 @@ export function Billing() {
     }
   }
 
-  const currentPlanId = sub?.status !== 'cancelled' && sub?.status !== 'none' ? sub?.planId : null;
+  const currentPlanId = sub && ['active', 'trialing', 'past_due'].includes(sub.status) ? sub.planId : null;
 
   return (
     <>
+      {selectedPlan && (
+        <PaymentGatewayChooser
+          planName={selectedPlan.name}
+          providers={paymentProviders}
+          checkingOut={checkingOut === selectedPlan.id}
+          onChoose={(provider) => void handleCheckout(selectedPlan, provider)}
+          onClose={() => setSelectedPlan(null)}
+        />
+      )}
       {showCreate && <CreatePlanModal onClose={() => setShowCreate(false)} onSave={onPlanCreated} />}
 
       {/* toast */}
@@ -386,27 +598,204 @@ export function Billing() {
         title="Billing & Plans"
         subtitle="Manage your subscription and available billing plans."
         actions={
-          <button type="button" className="ax-btn ax-btn--secondary" onClick={() => setShowCreate(true)}>
-            {IC_PLUS}<span className="ax-btn__label">Create Plan</span>
-          </button>
+          <div className="ax-cluster">
+            <button type="button" className="ax-btn ax-btn--secondary" disabled={invoiceAction === 'statement'} onClick={() => void handleDownloadStatement()}>
+              <span className="ax-btn__label">Download statements</span>
+            </button>
+            <button type="button" className="ax-btn ax-btn--primary" onClick={() => document.getElementById('available-billing-plans')?.scrollIntoView({ behavior:'smooth' })}>
+              <span className="ax-btn__label">Change plan</span>
+            </button>
+            <button type="button" className="ax-btn ax-btn--secondary" onClick={() => setShowCreate(true)}>
+              {IC_PLUS}<span className="ax-btn__label">Create Plan</span>
+            </button>
+          </div>
         }
       />
       {loadError && <div role="alert" className="ax-alert ax-alert--danger"><p className="ax-alert__message">{loadError}</p></div>}
 
-      {/* ── Subscription status ────────────────────────────────────────── */}
-      {loading ? (
-        <div className="ax-skeleton" style={{ width:'100%', height:120, borderRadius:'var(--ax-radius-xl)', marginBottom:'var(--ax-space-6)' }} />
-      ) : sub ? (
-        <div style={{ marginBottom:'var(--ax-space-6)' }}>
-          <SubscriptionCard sub={sub} onCancel={handleCancel} cancelling={cancelling} />
+      <div style={{ display:'grid', gridTemplateColumns:'minmax(0,2fr) minmax(280px,1fr)', gap:'var(--ax-space-4)', marginBottom:'var(--ax-space-4)' }}>
+        <div>
+          {loading ? (
+            <div className="ax-skeleton" style={{ width:'100%', height:190, borderRadius:'var(--ax-radius-xl)' }} />
+          ) : sub ? (
+            <SubscriptionCard sub={sub} onCancel={handleCancel} cancelling={cancelling} />
+          ) : (
+            <div className="ax-card"><div className="ax-card__body">
+              <h2 className="ax-card__title">No active plan</h2>
+              <p className="ax-card__subtitle">Choose a plan below to get started.</p>
+            </div></div>
+          )}
         </div>
-      ) : null}
+        <section className="ax-card" aria-labelledby="billing-usage-title">
+          <div className="ax-card__header">
+            <div className="ax-card__titles">
+              <h2 className="ax-card__title" id="billing-usage-title">Usage</h2>
+              <p className="ax-card__subtitle">Current plan usage</p>
+            </div>
+          </div>
+          <div className="ax-card__body" style={{ display:'grid', gap:'var(--ax-space-4)' }}>
+            {usage ? [
+              { label:'Seats', used:usage.usedUsers, max:usage.maxUsers },
+              { label:'Campaigns', used:usage.usedCampaigns, max:usage.maxCampaigns },
+              { label:'API calls', used:usage.usedApiRequests, max:usage.monthlyApiQuota },
+            ].map((metric) => {
+              const unlimited = metric.max === 0;
+              const percent = unlimited ? 0 : Math.min(100, metric.max > 0 ? metric.used / metric.max * 100 : 0);
+              return (
+                <div key={metric.label}>
+                  <div style={{ display:'flex', justifyContent:'space-between', gap:12, fontSize:'var(--ax-text-sm)' }}>
+                    <span>{metric.label}</span>
+                    <strong>{metric.used.toLocaleString()} / {unlimited ? 'Unlimited' : metric.max.toLocaleString()}</strong>
+                  </div>
+                  {!unlimited && <div style={{ height:6, marginTop:6, borderRadius:99, background:'var(--ax-surface-subtle)', overflow:'hidden' }}>
+                    <div style={{ width:`${percent}%`, height:'100%', background:percent >= 90 ? 'var(--ax-warning-500)' : 'var(--ax-accent)' }} />
+                  </div>}
+                </div>
+              );
+            }) : <p className="ax-card__subtitle">Usage is available after a plan is active.</p>}
+            <p style={{ margin:0, fontSize:'var(--ax-text-xs)', color:'var(--ax-text-muted)' }}>
+              Storage usage is not currently tracked by the application.
+            </p>
+          </div>
+        </section>
+      </div>
+
+      <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,420px),1fr))', gap:'var(--ax-space-4)', marginBottom:'var(--ax-space-4)' }}>
+        <section className="ax-card" aria-labelledby="payment-methods-title">
+          <div className="ax-card__header">
+            <div className="ax-card__titles">
+              <h2 className="ax-card__title" id="payment-methods-title">Payment methods</h2>
+              <p className="ax-card__subtitle">Manage how your subscription is paid.</p>
+            </div>
+            {paymentMethods?.canAdd && (
+              <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => void handleAddPaymentMethod()}>
+                {IC_PLUS}<span className="ax-btn__label">Add method</span>
+              </button>
+            )}
+          </div>
+          <div className="ax-card__body">
+            {!paymentMethods?.methods.length ? (
+              <p style={{ margin:0, color:'var(--ax-text-muted)', fontSize:'var(--ax-text-sm)' }}>
+                {paymentMethods?.message ?? 'Loading payment methods…'}
+              </p>
+            ) : paymentMethods.methods.map((method) => (
+              <div key={method.id} style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:'var(--ax-space-3)', padding:'var(--ax-space-3) 0', borderBottom:'1px solid var(--ax-border)' }}>
+                <div>
+                  <strong>{method.brand} ending {method.last4}</strong>
+                  <div style={{ fontSize:'var(--ax-text-xs)', color:'var(--ax-text-muted)' }}>
+                    {method.expMonth && method.expYear ? `Expires ${String(method.expMonth).padStart(2,'0')}/${String(method.expYear).slice(-2)}` : 'Saved card'}
+                    {method.isDefault ? ' · Default' : ''}
+                  </div>
+                </div>
+                <div className="ax-cluster">
+                  {!method.isDefault && <button type="button" className="ax-btn ax-btn--ghost ax-btn--sm" disabled={Boolean(invoiceAction)} onClick={() => void handleSetDefault(method.id)}>Set default</button>}
+                  <button type="button" className="ax-btn ax-btn--ghost ax-btn--sm" aria-label={`Remove ${method.brand} ending ${method.last4}`} disabled={Boolean(invoiceAction)} onClick={() => void handleRemoveMethod(method.id)}>Remove</button>
+                </div>
+              </div>
+            ))}
+            {paymentMethods?.methods.length ? (
+              <p style={{ margin:'var(--ax-space-3) 0 0', fontSize:'var(--ax-text-xs)', color:'var(--ax-text-muted)' }}>
+                Payment cards are securely stored and processed by {paymentMethods.provider}.
+              </p>
+            ) : null}
+          </div>
+        </section>
+
+        <section className="ax-card" aria-labelledby="billing-details-title">
+          <div className="ax-card__header">
+            <div className="ax-card__titles">
+              <h2 className="ax-card__title" id="billing-details-title">Billing details</h2>
+              <p className="ax-card__subtitle">Address and tax information for invoices.</p>
+            </div>
+            {!editingDetails && <button type="button" className="ax-btn ax-btn--ghost ax-btn--sm" onClick={() => { setBillingDraft(billingDetails); setEditingDetails(true); }}>Edit</button>}
+          </div>
+          {editingDetails ? (
+            <form className="ax-card__body" onSubmit={(event) => void handleSaveBillingDetails(event)} style={{ display:'grid', gridTemplateColumns:'repeat(2,minmax(0,1fr))', gap:'var(--ax-space-3)' }}>
+              {([
+                ['billingName','Billing name'],
+                ['billingEmail','Billing email'],
+                ['billingAddressLine1','Address line 1'],
+                ['billingAddressLine2','Address line 2'],
+                ['billingCity','City'],
+                ['billingPostalCode','Postal code'],
+                ['billingCountry','Country code (ISO, e.g. IN)'],
+                ['taxId','VAT / tax ID'],
+              ] as const).map(([field,label]) => (
+                <label key={field} className="ax-field" style={{ gridColumn:field === 'billingAddressLine1' || field === 'billingAddressLine2' ? '1 / -1' : undefined }}>
+                  <span className="ax-label">{label}</span>
+                  <input
+                    className="ax-input"
+                    type={field === 'billingEmail' ? 'email' : 'text'}
+                    maxLength={field === 'taxId' ? 64 : 254}
+                    value={billingDraft[field]}
+                    onChange={(event) => setBillingDraft((draft) => ({ ...draft, [field]: event.target.value }))}
+                  />
+                </label>
+              ))}
+              <div className="ax-cluster" style={{ gridColumn:'1 / -1', justifyContent:'flex-end' }}>
+                <button type="button" className="ax-btn ax-btn--ghost" disabled={savingDetails} onClick={() => setEditingDetails(false)}>Cancel</button>
+                <button type="submit" className={`ax-btn ax-btn--primary${savingDetails ? ' is-loading' : ''}`} disabled={savingDetails}>Save details</button>
+              </div>
+            </form>
+          ) : (
+            <div className="ax-card__body" style={{ display:'grid', gridTemplateColumns:'repeat(2,minmax(0,1fr))', gap:'var(--ax-space-3)', fontSize:'var(--ax-text-sm)' }}>
+              <div style={{ gridColumn:'1 / -1' }}>
+                <div style={{ color:'var(--ax-text-muted)', fontSize:'var(--ax-text-xs)' }}>BILLED TO</div>
+                <strong>{billingDetails.billingName || 'Billing name not set'}</strong>
+                <div>{billingDetails.billingAddressLine1}</div>
+                <div>{billingDetails.billingAddressLine2}</div>
+                <div>{[billingDetails.billingCity, billingDetails.billingPostalCode, billingDetails.billingCountry].filter(Boolean).join(', ')}</div>
+              </div>
+              <div><div style={{ color:'var(--ax-text-muted)', fontSize:'var(--ax-text-xs)' }}>BILLING EMAIL</div>{billingDetails.billingEmail || '—'}</div>
+              <div><div style={{ color:'var(--ax-text-muted)', fontSize:'var(--ax-text-xs)' }}>VAT / TAX ID</div>{billingDetails.taxId || '—'}</div>
+            </div>
+          )}
+        </section>
+      </div>
+
+      <section className="ax-card" aria-labelledby="invoice-history-title" style={{ marginBottom:'var(--ax-space-6)' }}>
+        <div className="ax-card__header">
+          <div className="ax-card__titles">
+            <h2 className="ax-card__title" id="invoice-history-title">Invoice history</h2>
+            <p className="ax-card__subtitle">Stripe invoices open as PDF; Razorpay and PayPal receipts download as CSV.</p>
+          </div>
+          <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" disabled={invoiceAction === 'statement'} onClick={() => void handleDownloadStatement()}>
+            {invoiceAction === 'statement' ? 'Preparing…' : 'Download statement'}
+          </button>
+        </div>
+        <div style={{ overflowX:'auto' }}>
+          <table style={{ width:'100%', borderCollapse:'collapse', fontSize:'var(--ax-text-sm)' }}>
+            <thead><tr style={{ textAlign:'left', background:'var(--ax-surface-subtle)' }}>
+              {['Invoice','Date','Description','Amount','Status','Receipt'].map((header) => <th key={header} style={{ padding:'var(--ax-space-3)', whiteSpace:'nowrap' }}>{header}</th>)}
+            </tr></thead>
+            <tbody>
+              {invoices.map((invoice) => (
+                <tr key={`${invoice.provider}-${invoice.id}`} style={{ borderTop:'1px solid var(--ax-border)' }}>
+                  <td style={{ padding:'var(--ax-space-3)', fontFamily:'var(--ax-font-mono)' }}>{invoice.id}</td>
+                  <td style={{ padding:'var(--ax-space-3)', whiteSpace:'nowrap' }}>{new Date(invoice.date).toLocaleDateString()}</td>
+                  <td style={{ padding:'var(--ax-space-3)' }}>{invoice.description}</td>
+                  <td style={{ padding:'var(--ax-space-3)', whiteSpace:'nowrap' }}>{new Intl.NumberFormat(undefined,{style:'currency',currency:invoice.currency}).format(invoice.amount)}</td>
+                  <td style={{ padding:'var(--ax-space-3)' }}><SubStatusBadge status={invoice.status === 'succeeded' || invoice.status === 'paid' ? 'active' : invoice.status === 'open' ? 'pending' : invoice.status === 'void' ? 'cancelled' : invoice.status === 'uncollectible' ? 'past_due' : invoice.status} /></td>
+                  <td style={{ padding:'var(--ax-space-3)' }}>
+                    {invoice.receiptUrl || invoice.paymentId ? (
+                      <button type="button" className="ax-btn ax-btn--ghost ax-btn--sm" disabled={Boolean(invoiceAction)} onClick={() => void handleDownloadReceipt(invoice)}>
+                        {invoiceAction === invoice.paymentId ? 'Loading…' : 'Download'}
+                      </button>
+                    ) : '—'}
+                  </td>
+                </tr>
+              ))}
+              {!invoices.length && <tr><td colSpan={6} style={{ padding:'var(--ax-space-5)', textAlign:'center', color:'var(--ax-text-muted)' }}>No invoices yet.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       {/* ── Plans grid ────────────────────────────────────────────────── */}
-      <div style={{ marginBottom:'var(--ax-space-4)' }}>
+      <div id="available-billing-plans" style={{ marginBottom:'var(--ax-space-4)' }}>
         <h2 style={{ margin:0, fontSize:'var(--ax-text-xl)', fontWeight:'var(--ax-weight-semibold)', color:'var(--ax-text-strong)' }}>Available Plans</h2>
         <p style={{ margin:'4px 0 0', fontSize:'var(--ax-text-sm)', color:'var(--ax-text-muted)' }}>
-          Choose the plan that fits your organisation. Clicking Subscribe opens Stripe Checkout.
+          Choose a plan, then select Razorpay, PayPal, or Stripe. Paid plans renew automatically.
         </p>
       </div>
 
@@ -429,8 +818,8 @@ export function Billing() {
               key={p.id}
               plan={p}
               isCurrent={p.id === currentPlanId}
-              onCheckout={handleCheckout}
-              checkingOut={checkingOut}
+              onCheckout={(plan) => void handlePlanSelection(plan)}
+              checkingOut={checkingOut ?? (changingPlan ? 'changing-plan' : null)}
             />
           ))}
         </div>
