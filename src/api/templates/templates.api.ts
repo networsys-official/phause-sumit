@@ -30,10 +30,12 @@ function adapt(raw: Record<string, unknown>): PhishingTemplate {
     difficulty:         (raw.difficulty ?? 'medium') as PhishingTemplate['difficulty'],
     disclaimerEnabled:  Boolean(raw.disclaimerEnabled ?? raw.disclaimer_enabled ?? false),
     isPremium:          booleanValue(raw.isPremium ?? raw.is_premium),
-    isLocked:           booleanValue(raw.isLocked ?? raw.is_locked),
+    requiresUpgrade:    booleanValue(raw.requiresUpgrade ?? raw.requires_upgrade),
     isGlobal:           booleanValue(raw.isGlobal ?? raw.is_global),
   };
 }
+
+export type TemplateInput = Omit<PhishingTemplate, 'id' | 'requiresUpgrade'>;
 
 export async function listTemplates(): Promise<PhishingTemplate[]> {
   const raw = await apiClient.get<unknown[]>('/api/templates', getAppToken);
@@ -41,12 +43,12 @@ export async function listTemplates(): Promise<PhishingTemplate[]> {
   return raw.map((r) => adapt(r as Record<string, unknown>));
 }
 
-export async function createTemplate(values: Omit<PhishingTemplate, 'id'>): Promise<PhishingTemplate> {
+export async function createTemplate(values: TemplateInput): Promise<PhishingTemplate> {
   const raw = await apiClient.post<Record<string, unknown>>('/api/templates', getAppToken, values);
   return adapt(raw);
 }
 
-export async function updateTemplate(id: string, values: Omit<PhishingTemplate, 'id'>): Promise<PhishingTemplate> {
+export async function updateTemplate(id: string, values: TemplateInput): Promise<PhishingTemplate> {
   const raw = await apiClient.patch<Record<string, unknown>>(
     `/api/templates/${encodeURIComponent(id)}`, getAppToken, values,
   );

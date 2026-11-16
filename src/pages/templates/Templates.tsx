@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { PageHead } from "../../components/shell/PageHead";
 import { useAuthStore } from "../../stores/auth.store";
 import {
@@ -31,11 +31,11 @@ export interface PhishingTemplate {
   difficulty: TemplateDifficulty;
   disclaimerEnabled: boolean;
   isPremium: boolean;
-  isLocked: boolean;
+  requiresUpgrade: boolean;
   isGlobal: boolean;
 }
 
-type TemplateFormValues = Omit<PhishingTemplate, "id">;
+type TemplateFormValues = Omit<PhishingTemplate, "id" | "requiresUpgrade">;
 type ModalState =
   | "create"
   | "choose-create"
@@ -183,7 +183,6 @@ function TemplateForm({
       difficulty: "medium",
       disclaimerEnabled: false,
       isPremium: false,
-      isLocked: false,
       isGlobal: canManageGlobal,
     },
   );
@@ -399,27 +398,6 @@ function TemplateForm({
                     aria-checked={form.isPremium}
                     aria-label="Premium template"
                     onClick={() => set("isPremium", !form.isPremium)}
-                  >
-                    <span className="tpl-switch__thumb" />
-                  </button>
-                </div>
-                <div className={`tpl-setting${form.isLocked ? " is-active is-locked" : ""}`}>
-                  <div className="tpl-setting__copy">
-                    <span className="tpl-setting__title">Lock template</span>
-                    <span className="tpl-setting__description">
-                      Prevent this template from being selected until unlocked.
-                    </span>
-                    <span className="tpl-setting__state tpl-setting__state--locked">
-                      {form.isLocked ? "Locked" : "Available"}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="tpl-switch"
-                    role="switch"
-                    aria-checked={form.isLocked}
-                    aria-label="Lock template"
-                    onClick={() => set("isLocked", !form.isLocked)}
                   >
                     <span className="tpl-switch__thumb" />
                   </button>
@@ -724,12 +702,6 @@ function TemplatePreview({
     background: var(--ax-accent-wash);
     color: var(--ax-accent);
     border-color: var(--ax-accent);
-  }
-
-  .mail-preview-badge--locked {
-    background: var(--ax-danger-50);
-    color: var(--ax-danger-500);
-    border-color: var(--ax-danger-200);
   }
 
   .mail-preview-close {
@@ -1298,8 +1270,8 @@ function TemplatePreview({
             {template.isPremium && (
               <span className="mail-preview-badge mail-preview-badge--premium">Premium</span>
             )}
-            {template.isLocked && (
-              <span className="mail-preview-badge mail-preview-badge--locked">Locked</span>
+            {template.requiresUpgrade && (
+              <span className="mail-preview-badge mail-preview-badge--premium">Upgrade required to use</span>
             )}
 
             <span className="mail-preview-badge">🌐 Website link</span>
@@ -1558,7 +1530,7 @@ function TemplateDetails({
               template.disclaimerEnabled ? "True" : "False",
             ],
             ["Premium", template.isPremium ? "Enabled" : "Disabled"],
-            ["Locked", template.isLocked ? "Yes" : "No"],
+            ["Upgrade required to use", template.requiresUpgrade ? "Yes" : "No"],
             ["Shared globally", template.isGlobal ? "Yes" : "No"],
           ].map(([label, value]) => (
             <div
@@ -1612,6 +1584,10 @@ export function Templates() {
   };
   const useTemplateInCampaign = async (template: PhishingTemplate) => {
     setLoadError('');
+    if (template.requiresUpgrade) {
+      navigate("/billing");
+      return;
+    }
     try {
       navigate(`/api/campaigns/new?templateId=${encodeURIComponent(template.id)}`);
     } catch (error) {
@@ -1802,11 +1778,6 @@ export function Templates() {
           background: var(--ax-accent-wash);
           color: var(--ax-accent);
         }
-        .tpl-chip--locked {
-          border-color: var(--ax-danger-200);
-          background: var(--ax-danger-50);
-          color: var(--ax-danger-500);
-        }
         .tpl-card__actions {
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1868,10 +1839,6 @@ export function Templates() {
           border-color: var(--ax-accent);
           background: var(--ax-accent-wash);
         }
-        .tpl-setting.is-locked.is-active {
-          border-color: var(--ax-danger-200);
-          background: var(--ax-danger-50);
-        }
         .tpl-setting__copy {
           display: grid;
           min-width: 0;
@@ -1891,12 +1858,6 @@ export function Templates() {
         .tpl-setting__state {
           color: var(--ax-accent);
           font-weight: var(--ax-weight-medium);
-        }
-        .tpl-setting__state--locked {
-          color: var(--ax-text-muted);
-        }
-        .tpl-setting.is-locked.is-active .tpl-setting__state--locked {
-          color: var(--ax-danger-500);
         }
         .tpl-switch {
           position: relative;
@@ -2141,7 +2102,7 @@ export function Templates() {
           <div className="ax-card__titles">
             <h2 className="ax-card__title">Phishing templates</h2>
             <p className="ax-card__subtitle">
-              Browse your templates, preview their email content, and select one for a campaign.
+              Preview every template. Premium templates require an upgrade before you can use them in a campaign.
             </p>
           </div>
         </div>
@@ -2185,7 +2146,7 @@ export function Templates() {
                       <span className="tpl-chip">{labelFor(LURE_TYPES, template.lureType)}</span>
                       {template.isGlobal && <span className="tpl-chip">Shared</span>}
                       {template.isPremium && <span className="tpl-chip tpl-chip--premium">Premium</span>}
-                      {template.isLocked && <span className="tpl-chip tpl-chip--locked">Locked</span>}
+                      {template.requiresUpgrade && <span className="tpl-chip tpl-chip--premium">Upgrade required</span>}
                     </div>
                     <div className="tpl-card__actions">
                       <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => setModal({ preview: template })}>
@@ -2198,9 +2159,13 @@ export function Templates() {
                       ) : (
                         <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => setModal({ detail: template })}>Details</button>
                       )}
-                      <button type="button" className="ax-btn ax-btn--primary ax-btn--sm" onClick={() => void useTemplateInCampaign(template)}>
-                        Use in campaign
-                      </button>
+                      {template.requiresUpgrade ? (
+                        <Link className="ax-btn ax-btn--primary ax-btn--sm" to="/billing">Upgrade to use</Link>
+                      ) : (
+                        <button type="button" className="ax-btn ax-btn--primary ax-btn--sm" onClick={() => void useTemplateInCampaign(template)}>
+                          Use in campaign
+                        </button>
+                      )}
                       {saved && (
                         <button type="button" className="ax-btn ax-btn--ghost ax-btn--sm" onClick={() => deleteTemplate(template)}>
                           {ICON_DELETE}<span>Delete</span>
@@ -2216,7 +2181,7 @@ export function Templates() {
               <table className="ax-table ax-table--hover">
                 <thead className="ax-table__head">
                   <tr>
-                    {["Name", "Subject", "Lure type", "Category", "Difficulty", "Shared", "Premium", "Locked", "Disclaimer", "Actions"].map((heading) => (
+                    {["Name", "Subject", "Lure type", "Category", "Difficulty", "Shared", "Premium", "Disclaimer", "Actions"].map((heading) => (
                       <th className="ax-table__th" scope="col" key={heading}>{heading}</th>
                     ))}
                   </tr>
@@ -2231,7 +2196,6 @@ export function Templates() {
                       <td className="ax-table__td"><span className="ax-badge ax-badge--soft ax-badge--pill">{template.difficulty}</span></td>
                       <td className="ax-table__td">{template.isGlobal ? "All organizations" : "Organization only"}</td>
                       <td className="ax-table__td">{template.isPremium ? "Yes" : "No"}</td>
-                      <td className="ax-table__td">{template.isLocked ? "Yes" : "No"}</td>
                       <td className="ax-table__td">{template.disclaimerEnabled ? "Enabled" : "Disabled"}</td>
                       <td className="ax-table__td">
                         <div className="ax-cluster" style={{ gap: "var(--ax-space-1)", flexWrap: "nowrap" }}>
@@ -2239,7 +2203,11 @@ export function Templates() {
                           {saved && <button type="button" className="ax-btn ax-btn--ghost ax-btn--icon ax-btn--sm" aria-label={`Edit ${template.name}`} onClick={() => setModal({ edit: template })}>{ICON_EDIT}</button>}
                           {saved && <button type="button" className="ax-btn ax-btn--ghost ax-btn--icon ax-btn--sm" aria-label={`Delete ${template.name}`} onClick={() => deleteTemplate(template)}>{ICON_DELETE}</button>}
                           <button type="button" className="ax-btn ax-btn--ghost ax-btn--sm" onClick={() => setModal({ detail: template })}>Details</button>
-                          <button type="button" className="ax-btn ax-btn--primary ax-btn--sm" onClick={() => void useTemplateInCampaign(template)}>Use</button>
+                          {template.requiresUpgrade ? (
+                            <Link className="ax-btn ax-btn--primary ax-btn--sm" to="/billing">Upgrade</Link>
+                          ) : (
+                            <button type="button" className="ax-btn ax-btn--primary ax-btn--sm" onClick={() => void useTemplateInCampaign(template)}>Use</button>
+                          )}
                         </div>
                       </td>
                     </tr>
