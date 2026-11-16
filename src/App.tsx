@@ -535,8 +535,8 @@ export function App() {
             <Route path="tracking-events" element={guardedWrap(TrackingEventsIndex, 'campaign:read')} />
             <Route path="reports" element={guardedWrap(Reports, 'report:read')} />
             <Route path="training" element={guardedWrap(Training, 'training:read')} />
-            <Route path="billing" element={guardedWrap(Billing, 'plan:read')} />
-            <Route path="billing/checkout" element={guardedWrap(BillingCheckout, 'plan:read')} />
+            <Route path="billing" element={guardedWrap(Billing, 'subscription:read')} />
+            <Route path="billing/checkout" element={guardedWrap(BillingCheckout, 'subscription:manage')} />
             <Route path="profile" element={wrap(UserProfile)} />
             <Route path="rbac" element={guardedWrap(RBACPage, 'role:create')} />
             <Route path="dashboards/sales" element={<Navigate to="/dashboards/stocks" replace />} />

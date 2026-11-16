@@ -64,7 +64,7 @@ const NAV_ITEMS: NavItem[] = [
   // { section: 'Training',       slug: 'training',               to: '/training',               label: 'Training & Remediation',icon: 'school',         permission: 'training:read' },
 
   // ── Billing ─────────────────────────────────────────────────────────────────
-  { section: 'Billing',        slug: 'billing',                to: '/billing',                label: 'Billing & Plans',       icon: 'credit-card',    permission: 'plan:read' },
+  { section: 'Billing',        slug: 'billing',                to: '/billing',                label: 'Billing & Plans',       icon: 'credit-card',    permission: 'subscription:read' },
 
   // ── Access Control (admin-only) ──────────────────────────────────────────────
   { section: 'Access Control', slug: 'rbac',                   to: '/rbac',                   label: 'Roles & Permissions',   icon: 'shield-lock',    adminOnly: true },
