@@ -41,6 +41,7 @@ import {
 import { PaymentGatewayChooser } from './PaymentGatewayChooser';
 import { ApiError } from '../../api/client';
 import { useApiErrorHandler } from '../../hooks/useApiErrorHandler';
+import { useAuthStore } from '../../stores/auth.store';
 
 // ── icons ─────────────────────────────────────────────────────────────────────
 const IC_PLUS   = <svg className="ax-btn__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>;
@@ -326,6 +327,7 @@ function SubscriptionCard({ sub, onCancel, cancelling }: {
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 export function Billing() {
+  const isPlatformAdmin = useAuthStore((state) => state.userRole === 'admin');
   const [plans, setPlans]           = useState<BillingPlan[]>([]);
   const [sub, setSub]               = useState<Subscription | null>(null);
   const [loading, setLoading]       = useState(true);
@@ -348,6 +350,20 @@ export function Billing() {
   const handleApiError = useApiErrorHandler();
 
   useEffect(() => {
+    if (isPlatformAdmin) {
+      listBillingPlans()
+        .then(setPlans)
+        .catch((error: unknown) => {
+          if (error instanceof ApiError && error.status === 401) {
+            handleApiError(error);
+            return;
+          }
+          setLoadError(error instanceof Error ? error.message : 'Unable to load plans.');
+        })
+        .finally(() => setLoading(false));
+      return;
+    }
+
     Promise.allSettled([
       listBillingPlans(),
       getCurrentSubscription(),
@@ -383,7 +399,7 @@ export function Billing() {
       setLoadError(errors.join(' '));
     }).finally(() => setLoading(false));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [isPlatformAdmin]);
 
   function showToast(msg: string) {
     setToast(msg);
@@ -496,6 +512,61 @@ export function Billing() {
     showToast(`Plan "${p.name}" created successfully.`);
   }
 
+  if (isPlatformAdmin) {
+    return (
+      <>
+        {showCreate && <CreatePlanModal onClose={() => setShowCreate(false)} onSave={onPlanCreated} />}
+        {toast && (
+          <div role="status" aria-live="polite" style={{ position:'fixed', bottom:'var(--ax-space-6)', right:'var(--ax-space-6)', zIndex:2000, background:'var(--ax-surface-raised)', border:'1px solid var(--ax-border)', borderRadius:'var(--ax-radius-lg)', padding:'var(--ax-space-3) var(--ax-space-5)', boxShadow:'var(--ax-shadow-lg)', fontSize:'var(--ax-text-sm)', color:'var(--ax-text-strong)' }}>
+            {toast}
+          </div>
+        )}
+        <PageHead
+          title="Subscription plans"
+          subtitle="Create and review plans offered to organizations. Platform admins do not need an organization subscription."
+          actions={
+            <button type="button" className="ax-btn ax-btn--primary" onClick={() => setShowCreate(true)}>
+              {IC_PLUS}<span className="ax-btn__label">Create plan</span>
+            </button>
+          }
+        />
+        {loadError && <div role="alert" className="ax-alert ax-alert--danger"><p className="ax-alert__message">{loadError}</p></div>}
+        {loading ? (
+          <div className="ax-skeleton" style={{ width:'100%', height:160, borderRadius:'var(--ax-radius-xl)' }} />
+        ) : plans.length === 0 ? (
+          <div className="ax-card"><div className="ax-card__body">
+            No plans have been created yet. Create a plan to make it available in the organization billing page.
+          </div></div>
+        ) : (
+          <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(280px,1fr))', gap:'var(--ax-space-5)', paddingTop:'var(--ax-space-3)' }}>
+            {plans.map((plan) => (
+              <article className="ax-card" key={plan.id}>
+                <div className="ax-card__body" style={{ display:'grid', gap:'var(--ax-space-3)' }}>
+                  <div>
+                    <h2 className="ax-card__title">{plan.name}</h2>
+                    {plan.description && <p className="ax-card__subtitle">{plan.description}</p>}
+                  </div>
+                  <strong style={{ fontSize:'var(--ax-text-2xl)' }}>
+                    {new Intl.NumberFormat(undefined, { style:'currency', currency:plan.priceCurrency }).format(plan.priceMonthly)}
+                    <span style={{ fontSize:'var(--ax-text-sm)', fontWeight:400 }}> / month</span>
+                  </strong>
+                  <div style={{ fontSize:'var(--ax-text-sm)', color:'var(--ax-text-muted)' }}>
+                    {plan.maxEmployees == null ? 'Unlimited seats' : `${plan.maxEmployees} seats`}
+                    {' · '}
+                    {plan.maxCampaigns == null ? 'Unlimited campaigns' : `${plan.maxCampaigns} campaigns`}
+                  </div>
+                  <ul style={{ margin:0, paddingLeft:'var(--ax-space-5)', fontSize:'var(--ax-text-sm)' }}>
+                    {plan.features.map((feature) => <li key={feature}>{feature}</li>)}
+                  </ul>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </>
+    );
+  }
+
   async function handleCheckout(plan: BillingPlan, provider: PaymentProvider) {
     setCheckingOut(plan.id);
     try {
@@ -604,9 +675,6 @@ export function Billing() {
             </button>
             <button type="button" className="ax-btn ax-btn--primary" onClick={() => document.getElementById('available-billing-plans')?.scrollIntoView({ behavior:'smooth' })}>
               <span className="ax-btn__label">Change plan</span>
-            </button>
-            <button type="button" className="ax-btn ax-btn--secondary" onClick={() => setShowCreate(true)}>
-              {IC_PLUS}<span className="ax-btn__label">Create Plan</span>
             </button>
           </div>
         }
@@ -808,7 +876,7 @@ export function Billing() {
       ) : plans.length === 0 ? (
         <div className="ax-card">
           <div className="ax-card__body" style={{ textAlign:'center', padding:'var(--ax-space-10)', color:'var(--ax-text-subtle)' }}>
-            No plans yet — click <strong>Create Plan</strong> to add one.
+            No plans are available yet. Contact the platform administrator.
           </div>
         </div>
       ) : (

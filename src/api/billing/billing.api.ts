@@ -136,7 +136,11 @@ function adaptSubscription(rawResponse: Record<string, unknown>): Subscription {
       ? raw.cancelAtPeriodEnd
       : typeof raw.cancel_at_period_end === 'boolean'
         ? raw.cancel_at_period_end
-        : raw.autoRenew === false || status === 'cancelled',
+        : status === 'cancelled' ||
+          (raw.autoRenew === false &&
+            raw.gatewayProvider !== 'local' &&
+            raw.gateway_provider !== 'local' &&
+            raw.gatewaySubscriptionId != null),
     gatewayProvider: raw.gatewayProvider === 'razorpay' || raw.gatewayProvider === 'paypal' || raw.gatewayProvider === 'stripe'
       ? raw.gatewayProvider
       : null,
