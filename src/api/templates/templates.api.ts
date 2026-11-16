@@ -31,6 +31,7 @@ function adapt(raw: Record<string, unknown>): PhishingTemplate {
     disclaimerEnabled:  Boolean(raw.disclaimerEnabled ?? raw.disclaimer_enabled ?? false),
     isPremium:          booleanValue(raw.isPremium ?? raw.is_premium),
     isLocked:           booleanValue(raw.isLocked ?? raw.is_locked),
+    isGlobal:           booleanValue(raw.isGlobal ?? raw.is_global),
   };
 }
 

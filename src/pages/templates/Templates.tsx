@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { PageHead } from "../../components/shell/PageHead";
+import { useAuthStore } from "../../stores/auth.store";
 import {
   listTemplates,
   createTemplate as createTemplateApi,
@@ -31,6 +32,7 @@ export interface PhishingTemplate {
   disclaimerEnabled: boolean;
   isPremium: boolean;
   isLocked: boolean;
+  isGlobal: boolean;
 }
 
 type TemplateFormValues = Omit<PhishingTemplate, "id">;
@@ -159,12 +161,14 @@ function TemplateForm({
   initial,
   mode,
   theme,
+  canManageGlobal,
   onCancel,
   onSubmit,
 }: {
   initial?: PhishingTemplate;
   mode: "create" | "edit";
   theme: "light" | "dark";
+  canManageGlobal: boolean;
   onCancel: () => void;
   onSubmit: (values: TemplateFormValues) => void;
 }) {
@@ -180,6 +184,7 @@ function TemplateForm({
       disclaimerEnabled: false,
       isPremium: false,
       isLocked: false,
+      isGlobal: canManageGlobal,
     },
   );
   const set = <K extends keyof TemplateFormValues>(
@@ -373,7 +378,7 @@ function TemplateForm({
               <div className="tpl-form-settings__header">
                 <div>
                   <h3>Access settings</h3>
-                  <p>Control whether this template is premium or locked.</p>
+                  <p>Control premium access, availability, and template sharing.</p>
                 </div>
               </div>
               <div className="tpl-form-settings__grid">
@@ -419,6 +424,29 @@ function TemplateForm({
                     <span className="tpl-switch__thumb" />
                   </button>
                 </div>
+                {canManageGlobal && (
+                  <div className={`tpl-setting${form.isGlobal ? " is-active" : ""}`}>
+                    <div className="tpl-setting__copy">
+                      <span className="tpl-setting__title">Share with all organizations</span>
+                      <span className="tpl-setting__description">
+                        Make this template available to users across every organization.
+                      </span>
+                      <span className="tpl-setting__state">
+                        {form.isGlobal ? "Shared globally" : "Only this organization"}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="tpl-switch"
+                      role="switch"
+                      aria-checked={form.isGlobal}
+                      aria-label="Share with all organizations"
+                      onClick={() => set("isGlobal", !form.isGlobal)}
+                    >
+                      <span className="tpl-switch__thumb" />
+                    </button>
+                  </div>
+                )}
               </div>
             </section>
             <label className="ax-check">
@@ -1275,7 +1303,7 @@ function TemplatePreview({
             )}
 
             <span className="mail-preview-badge">🌐 Website link</span>
-            <span className="mail-preview-badge">🌍 Global</span>
+            {template.isGlobal && <span className="mail-preview-badge">🌍 Global</span>}
 
             <button
               className="mail-preview-close"
@@ -1531,6 +1559,7 @@ function TemplateDetails({
             ],
             ["Premium", template.isPremium ? "Enabled" : "Disabled"],
             ["Locked", template.isLocked ? "Yes" : "No"],
+            ["Shared globally", template.isGlobal ? "Yes" : "No"],
           ].map(([label, value]) => (
             <div
               key={label}
@@ -1556,6 +1585,8 @@ export function Templates() {
   const navigate = useNavigate();
   const location = useLocation();
   const { themeResolved } = useCustomizer();
+  const userRole = useAuthStore((state) => state.userRole);
+  const canManageGlobal = userRole === "admin";
   const templateView = location.pathname.endsWith("/custom") ? "custom" : "all";
   const [templates, setTemplates] = useState<PhishingTemplate[]>([]);
   const [loadError, setLoadError] = useState('');
@@ -1611,7 +1642,7 @@ export function Templates() {
   };
   const templateRows = templates.map((template) => ({
     template,
-    saved: true,
+    saved: canManageGlobal || !template.isGlobal,
   }));
   const visibleTemplateRows = templateRows.filter(({ saved }) =>
     templateView === "custom" ? saved : true,
@@ -2152,6 +2183,7 @@ export function Templates() {
                       <span className={`tpl-chip tpl-chip--${template.difficulty}`}>{template.difficulty[0].toUpperCase() + template.difficulty.slice(1)}</span>
                       <span className="tpl-chip">{labelFor(CATEGORIES, template.category)}</span>
                       <span className="tpl-chip">{labelFor(LURE_TYPES, template.lureType)}</span>
+                      {template.isGlobal && <span className="tpl-chip">Shared</span>}
                       {template.isPremium && <span className="tpl-chip tpl-chip--premium">Premium</span>}
                       {template.isLocked && <span className="tpl-chip tpl-chip--locked">Locked</span>}
                     </div>
@@ -2184,7 +2216,7 @@ export function Templates() {
               <table className="ax-table ax-table--hover">
                 <thead className="ax-table__head">
                   <tr>
-                    {["Name", "Subject", "Lure type", "Category", "Difficulty", "Premium", "Locked", "Disclaimer", "Actions"].map((heading) => (
+                    {["Name", "Subject", "Lure type", "Category", "Difficulty", "Shared", "Premium", "Locked", "Disclaimer", "Actions"].map((heading) => (
                       <th className="ax-table__th" scope="col" key={heading}>{heading}</th>
                     ))}
                   </tr>
@@ -2197,6 +2229,7 @@ export function Templates() {
                       <td className="ax-table__td">{labelFor(LURE_TYPES, template.lureType)}</td>
                       <td className="ax-table__td">{labelFor(CATEGORIES, template.category)}</td>
                       <td className="ax-table__td"><span className="ax-badge ax-badge--soft ax-badge--pill">{template.difficulty}</span></td>
+                      <td className="ax-table__td">{template.isGlobal ? "All organizations" : "Organization only"}</td>
                       <td className="ax-table__td">{template.isPremium ? "Yes" : "No"}</td>
                       <td className="ax-table__td">{template.isLocked ? "Yes" : "No"}</td>
                       <td className="ax-table__td">{template.disclaimerEnabled ? "Enabled" : "Disabled"}</td>
@@ -2255,6 +2288,7 @@ export function Templates() {
         <TemplateForm
           mode="create"
           theme={theme}
+          canManageGlobal={canManageGlobal}
           onCancel={() => setModal(null)}
           onSubmit={createTemplate}
         />
@@ -2264,6 +2298,7 @@ export function Templates() {
           mode="edit"
           initial={modal.edit}
           theme={theme}
+          canManageGlobal={canManageGlobal}
           onCancel={() => setModal(null)}
           onSubmit={updateTemplate}
         />

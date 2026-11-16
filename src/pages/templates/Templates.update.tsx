@@ -32,6 +32,7 @@ export interface PhishingTemplate {
   disclaimerEnabled: boolean;
   isPremium: boolean;
   isLocked: boolean;
+  isGlobal: boolean;
 }
 
 type TemplateFormValues = Omit<PhishingTemplate, "id">;
@@ -158,6 +159,7 @@ function TemplateForm({
       disclaimerEnabled: false,
       isPremium: false,
       isLocked: false,
+      isGlobal: false,
     },
   );
   const set = <K extends keyof TemplateFormValues>(
