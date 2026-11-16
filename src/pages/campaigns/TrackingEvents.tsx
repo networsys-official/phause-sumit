@@ -36,6 +36,7 @@ type FilterOption = 'all' | TrackingEventType;
 const FILTER_OPTIONS: Array<{ value: FilterOption; label: string }> = [
   { value: 'all', label: 'All' },
   { value: 'email_sent', label: 'Sent' },
+  { value: 'email_failed', label: 'Failed to send' },
   { value: 'pixel_open', label: 'Opened' },
   { value: 'link_click', label: 'Clicked' },
   { value: 'landing_view', label: 'Awareness page' },
@@ -79,6 +80,7 @@ const FUNNEL_STAGES: Array<{
 // Badge tone per event type — mirrors how status/consent badges work elsewhere.
 const BADGE_MODIFIER: Record<TrackingEventType, string> = {
   email_sent: 'ax-badge--success',
+  email_failed: 'ax-badge--danger',
   pixel_open: 'ax-badge--accent',
   link_click: 'ax-badge--warning',
   landing_view: 'ax-badge--danger',
@@ -88,6 +90,7 @@ const BADGE_MODIFIER: Record<TrackingEventType, string> = {
 
 const EVENT_LABEL: Record<TrackingEventType, string> = {
   email_sent: 'Email sent',
+  email_failed: 'Failed to send',
   pixel_open: 'Opened',
   link_click: 'Clicked',
   landing_view: 'Awareness page reached',
@@ -388,6 +391,7 @@ export function TrackingEvents() {
   const counts = useMemo<Record<TrackingEventType, number>>(
     () => ({
       email_sent: events.filter((e) => e.eventType === 'email_sent').length,
+      email_failed: events.filter((e) => e.eventType === 'email_failed').length,
       pixel_open: events.filter((e) => e.eventType === 'pixel_open').length,
       link_click: events.filter((e) => e.eventType === 'link_click').length,
       landing_view: events.filter((e) => e.eventType === 'landing_view').length,

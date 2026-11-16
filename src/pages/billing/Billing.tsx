@@ -12,8 +12,11 @@ import { useEffect, useState } from 'react';
 import { PageHead } from '../../components/shell/PageHead';
 import {
   listBillingPlans,
+  listAdminBillingPlans,
   listPaymentGateways,
   createBillingPlan,
+  updateBillingPlan,
+  deactivateBillingPlan,
   createCheckoutSession,
   getCurrentSubscription,
   getBillingUsage,
@@ -78,14 +81,33 @@ function SubStatusBadge({ status }: { status: string }) {
 }
 
 // ── Modal: Create Plan ────────────────────────────────────────────────────────
-function CreatePlanModal({ onClose, onSave }: { onClose: () => void; onSave: (p: BillingPlan) => void }) {
+function CreatePlanModal({
+  onClose,
+  onSave,
+  plan,
+}: {
+  onClose: () => void;
+  onSave: (p: BillingPlan) => void;
+  plan?: BillingPlan;
+}) {
   const EMPTY: BillingPlanFormValues = {
     name:'', description:'', priceMonthly:0, priceCurrency:'USD',
-    features:[], maxEmployees:null, maxCampaigns:null,
+    features:[], maxEmployees:null, maxCampaigns:null, maxCampaignsPerDay:1, apiQuotaMonthly:null,
   };
-  const [form, setForm] = useState<BillingPlanFormValues>(EMPTY);
+  const [form, setForm] = useState<BillingPlanFormValues>(plan ? {
+    name: plan.name,
+    description: plan.description,
+    priceMonthly: plan.priceMonthly,
+    priceCurrency: plan.priceCurrency,
+    features: plan.features,
+    maxEmployees: plan.maxEmployees,
+    maxCampaigns: plan.maxCampaigns,
+    maxCampaignsPerDay: plan.maxCampaignsPerDay,
+    apiQuotaMonthly: plan.apiQuotaMonthly,
+  } : EMPTY);
   const [featInput, setFeatInput] = useState('');
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const set = <K extends keyof BillingPlanFormValues>(k: K, v: BillingPlanFormValues[K]) =>
     setForm((f) => ({ ...f, [k]: v }));
 
@@ -100,7 +122,12 @@ function CreatePlanModal({ onClose, onSave }: { onClose: () => void; onSave: (p:
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
-    try { onSave(await createBillingPlan(form)); }
+    setSaveError('');
+    try {
+      onSave(plan ? await updateBillingPlan(plan.id, form, plan.isActive) : await createBillingPlan(form));
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Unable to save this plan.');
+    }
     finally { setSaving(false); }
   }
 
@@ -111,11 +138,12 @@ function CreatePlanModal({ onClose, onSave }: { onClose: () => void; onSave: (p:
       <div className="ax-card" role="dialog" aria-modal="true" aria-labelledby="cp-modal-title"
         style={{ width:'100%', maxWidth:540, maxHeight:'90vh', overflowY:'auto' }}>
         <div className="ax-card__header">
-          <div className="ax-card__titles"><h2 className="ax-card__title" id="cp-modal-title">Create Billing Plan</h2></div>
+          <div className="ax-card__titles"><h2 className="ax-card__title" id="cp-modal-title">{plan ? 'Edit Billing Plan' : 'Create Billing Plan'}</h2></div>
           <button type="button" className="ax-btn ax-btn--ghost ax-btn--icon ax-btn--sm" aria-label="Close" onClick={onClose}>{IC_CLOSE}</button>
         </div>
         <form onSubmit={submit}>
           <div className="ax-card__body" style={{ display:'grid', gap:'var(--ax-space-4)' }}>
+            {saveError && <div role="alert" className="ax-alert ax-alert--danger"><p className="ax-alert__message">{saveError}</p></div>}
             <div className="ax-field">
               <label className="ax-label" htmlFor="cp-name">Plan name</label>
               <input id="cp-name" className="ax-input" value={form.name} onChange={(e) => set('name', e.target.value)} required />
@@ -142,6 +170,11 @@ function CreatePlanModal({ onClose, onSave }: { onClose: () => void; onSave: (p:
                 </select>
               </div>
             </div>
+            <div className="ax-field">
+              <label className="ax-label" htmlFor="cp-api-quota">Monthly API request limit (blank = unlimited)</label>
+              <input id="cp-api-quota" className="ax-input" type="number" min={1} placeholder="Unlimited"
+                value={form.apiQuotaMonthly ?? ''} onChange={(e) => set('apiQuotaMonthly', e.target.value ? Number(e.target.value) : null)} />
+            </div>
             <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'var(--ax-space-3)' }}>
               <div className="ax-field">
                 <label className="ax-label" htmlFor="cp-emp">Max employees (blank = unlimited)</label>
@@ -153,10 +186,19 @@ function CreatePlanModal({ onClose, onSave }: { onClose: () => void; onSave: (p:
                 <input id="cp-camp" className="ax-input" type="number" min={1} placeholder="Unlimited"
                   value={form.maxCampaigns ?? ''} onChange={(e) => set('maxCampaigns', e.target.value ? Number(e.target.value) : null)} />
               </div>
+              <div className="ax-field">
+                <label className="ax-label" htmlFor="cp-daily-camp">Max campaigns per day (blank = unlimited)</label>
+                <input id="cp-daily-camp" className="ax-input" type="number" min={1} placeholder="Unlimited"
+                  value={form.maxCampaignsPerDay ?? ''} onChange={(e) => set('maxCampaignsPerDay', e.target.value ? Number(e.target.value) : null)} />
+              </div>
             </div>
             {/* features list */}
             <div className="ax-field">
               <label className="ax-label">Features</label>
+              <p className="ax-help">
+                Keys: phishing_campaigns, premiumTemplates, advanced_reports, training_modules, risk_scoring,
+                api_access, custom_templates, bulk_employee_import
+              </p>
               <div className="ax-cluster" style={{ gap:'var(--ax-space-2)', marginBottom:'var(--ax-space-2)', flexWrap:'wrap' }}>
                 {form.features.map((f, i) => (
                   <span key={i} style={{ display:'inline-flex', alignItems:'center', gap:4, padding:'2px 8px', borderRadius:99, background:'var(--ax-surface-subtle)', fontSize:'var(--ax-text-xs)' }}>
@@ -178,7 +220,7 @@ function CreatePlanModal({ onClose, onSave }: { onClose: () => void; onSave: (p:
             <button type="button" className="ax-btn ax-btn--secondary" onClick={onClose}>Cancel</button>
             <button type="submit" className={`ax-btn ax-btn--primary${saving ? ' is-loading':''}`} aria-busy={saving}>
               <span className="ax-btn__spinner" aria-hidden="true" />
-              <span className="ax-btn__label">Create plan</span>
+              <span className="ax-btn__label">{plan ? 'Save changes' : 'Create plan'}</span>
             </button>
           </div>
         </form>
@@ -243,6 +285,12 @@ function PlanCard({
             <li style={{ display:'flex', alignItems:'flex-start', gap:'var(--ax-space-2)', fontSize:'var(--ax-text-sm)', color:'var(--ax-text-subtle)' }}>
               <span style={{ color:'var(--ax-text-subtle)', flexShrink:0, marginTop:2 }}>{IC_CHECK}</span>
               {plan.maxCampaigns} campaigns/month
+            </li>
+          )}
+          {plan.maxCampaignsPerDay !== null && (
+            <li style={{ display:'flex', alignItems:'flex-start', gap:'var(--ax-space-2)', fontSize:'var(--ax-text-sm)', color:'var(--ax-text-subtle)' }}>
+              <span style={{ color:'var(--ax-text-subtle)', flexShrink:0, marginTop:2 }}>{IC_CHECK}</span>
+              {plan.maxCampaignsPerDay} campaign{plan.maxCampaignsPerDay === 1 ? '' : 's'} per day
             </li>
           )}
         </ul>
@@ -332,6 +380,7 @@ export function Billing() {
   const [sub, setSub]               = useState<Subscription | null>(null);
   const [loading, setLoading]       = useState(true);
   const [showCreate, setShowCreate] = useState(false);
+  const [editingPlan, setEditingPlan] = useState<BillingPlan | null>(null);
   const [checkingOut, setCheckingOut] = useState<string | null>(null);
   const [paymentProviders, setPaymentProviders] = useState<PaymentProvider[]>([]);
   const [selectedPlan, setSelectedPlan] = useState<BillingPlan | null>(null);
@@ -351,7 +400,7 @@ export function Billing() {
 
   useEffect(() => {
     if (isPlatformAdmin) {
-      listBillingPlans()
+      listAdminBillingPlans()
         .then(setPlans)
         .catch((error: unknown) => {
           if (error instanceof ApiError && error.status === 401) {
@@ -512,10 +561,46 @@ export function Billing() {
     showToast(`Plan "${p.name}" created successfully.`);
   }
 
+  function onPlanUpdated(updatedPlan: BillingPlan) {
+    setPlans((current) => current.map((plan) => plan.id === updatedPlan.id ? updatedPlan : plan));
+    setEditingPlan(null);
+    showToast(`Plan "${updatedPlan.name}" updated.`);
+  }
+
+  async function handlePlanDeactivation(plan: BillingPlan) {
+    if (!window.confirm(`Deactivate "${plan.name}"? Organizations on this plan keep access until they change plans.`)) return;
+    try {
+      await deactivateBillingPlan(plan.id);
+      setPlans((current) => current.map((item) => item.id === plan.id ? { ...item, isActive: false } : item));
+      showToast(`Plan "${plan.name}" deactivated.`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Unable to deactivate this plan.');
+    }
+  }
+
+  async function handlePlanActivation(plan: BillingPlan) {
+    try {
+      onPlanUpdated(await updateBillingPlan(plan.id, {
+        name: plan.name,
+        description: plan.description,
+        priceMonthly: plan.priceMonthly,
+        priceCurrency: plan.priceCurrency,
+        features: plan.features,
+        maxEmployees: plan.maxEmployees,
+        maxCampaigns: plan.maxCampaigns,
+        maxCampaignsPerDay: plan.maxCampaignsPerDay,
+        apiQuotaMonthly: plan.apiQuotaMonthly,
+      }, true));
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Unable to activate this plan.');
+    }
+  }
+
   if (isPlatformAdmin) {
     return (
       <>
         {showCreate && <CreatePlanModal onClose={() => setShowCreate(false)} onSave={onPlanCreated} />}
+        {editingPlan && <CreatePlanModal plan={editingPlan} onClose={() => setEditingPlan(null)} onSave={onPlanUpdated} />}
         {toast && (
           <div role="status" aria-live="polite" style={{ position:'fixed', bottom:'var(--ax-space-6)', right:'var(--ax-space-6)', zIndex:2000, background:'var(--ax-surface-raised)', border:'1px solid var(--ax-border)', borderRadius:'var(--ax-radius-lg)', padding:'var(--ax-space-3) var(--ax-space-5)', boxShadow:'var(--ax-shadow-lg)', fontSize:'var(--ax-text-sm)', color:'var(--ax-text-strong)' }}>
             {toast}
@@ -545,6 +630,7 @@ export function Billing() {
                   <div>
                     <h2 className="ax-card__title">{plan.name}</h2>
                     {plan.description && <p className="ax-card__subtitle">{plan.description}</p>}
+                    {!plan.isActive && <span className="ax-badge ax-badge--neutral">Inactive</span>}
                   </div>
                   <strong style={{ fontSize:'var(--ax-text-2xl)' }}>
                     {new Intl.NumberFormat(undefined, { style:'currency', currency:plan.priceCurrency }).format(plan.priceMonthly)}
@@ -554,10 +640,28 @@ export function Billing() {
                     {plan.maxEmployees == null ? 'Unlimited seats' : `${plan.maxEmployees} seats`}
                     {' · '}
                     {plan.maxCampaigns == null ? 'Unlimited campaigns' : `${plan.maxCampaigns} campaigns`}
+                    {' · '}
+                    {plan.maxCampaignsPerDay == null ? 'Unlimited per day' : `${plan.maxCampaignsPerDay}/day`}
+                    {' · '}
+                    {plan.apiQuotaMonthly == null ? 'Unlimited API' : `${plan.apiQuotaMonthly} API calls/month`}
                   </div>
                   <ul style={{ margin:0, paddingLeft:'var(--ax-space-5)', fontSize:'var(--ax-text-sm)' }}>
                     {plan.features.map((feature) => <li key={feature}>{feature}</li>)}
                   </ul>
+                  <div className="ax-cluster">
+                    <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => setEditingPlan(plan)}>
+                      Edit
+                    </button>
+                    {plan.isActive ? (
+                                      <button type="button" className="ax-btn ax-btn--danger ax-btn--ghost ax-btn--sm" onClick={() => void handlePlanDeactivation(plan)}>
+                                        Delete plan
+                      </button>
+                    ) : (
+                      <button type="button" className="ax-btn ax-btn--primary ax-btn--sm" onClick={() => void handlePlanActivation(plan)}>
+                        Activate
+                      </button>
+                    )}
+                  </div>
                 </div>
               </article>
             ))}
@@ -705,6 +809,7 @@ export function Billing() {
             {usage ? [
               { label:'Seats', used:usage.usedUsers, max:usage.maxUsers },
               { label:'Campaigns', used:usage.usedCampaigns, max:usage.maxCampaigns },
+              { label:'Campaigns today', used:usage.usedCampaignsToday, max:usage.maxCampaignsPerDay },
               { label:'API calls', used:usage.usedApiRequests, max:usage.monthlyApiQuota },
             ].map((metric) => {
               const unlimited = metric.max === 0;

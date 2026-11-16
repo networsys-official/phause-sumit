@@ -44,6 +44,7 @@ export const TRACKING_EVENTS_ENDPOINT = (campaignId: string) =>
  */
 export type TrackingEventType =
   | 'email_sent'
+  | 'email_failed'
   | 'pixel_open'
   | 'link_click'
   | 'landing_view'
@@ -91,4 +92,3 @@ export interface TrackingEvent {
   /** Optional enrichment — typically present for link_click / landing_view. */
   meta?: TrackingEventMeta;
 }
-

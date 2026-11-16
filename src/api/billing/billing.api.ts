@@ -11,7 +11,7 @@
  */
 
 import { apiClient } from '../client';
-import { getAppToken } from '../../stores/auth.store';
+import { getAdminToken, getAppToken } from '../../stores/auth.store';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -24,7 +24,10 @@ export interface BillingPlan {
   features: string[];
   maxEmployees: number | null;
   maxCampaigns: number | null;
+  maxCampaignsPerDay: number | null;
+  apiQuotaMonthly: number | null;
   stripePriceId: string;
+  isActive: boolean;
 }
 
 export interface Subscription {
@@ -41,10 +44,13 @@ export interface Subscription {
 
 export interface BillingUsage {
   maxCampaigns: number;
+  maxCampaignsPerDay: number;
   maxUsers: number;
   usedCampaigns: number;
+  usedCampaignsToday: number;
   usedUsers: number;
   remainingCampaigns: number;
+  remainingCampaignsToday: number;
   remainingUsers: number;
   monthlyApiQuota: number;
   usedApiRequests: number;
@@ -99,7 +105,7 @@ export interface CheckoutSession {
 
 export type PaymentProvider = 'stripe' | 'razorpay' | 'paypal';
 
-export type BillingPlanFormValues = Omit<BillingPlan, 'id' | 'stripePriceId'>;
+export type BillingPlanFormValues = Omit<BillingPlan, 'id' | 'stripePriceId' | 'isActive'>;
 
 // ── Adapters ──────────────────────────────────────────────────────────────────
 
@@ -113,10 +119,23 @@ function adaptPlan(raw: Record<string, unknown>): BillingPlan {
     description:   String(raw.description ?? ''),
     priceMonthly:  Number(raw.priceMonthly ?? raw.price_monthly ?? raw.price ?? 0),
     priceCurrency: String(raw.priceCurrency ?? raw.price_currency ?? raw.currency ?? 'USD'),
-    features:      Array.isArray(raw.features) ? raw.features as string[] : Object.entries(features).filter(([, enabled]) => Boolean(enabled)).map(([feature]) => feature),
+    features:      Array.isArray(raw.features)
+      ? raw.features as string[]
+      : Object.entries(features)
+        .filter(([feature, enabled]) => feature !== 'apiQuotaMonthly' && enabled === true)
+        .map(([feature]) => feature),
     maxEmployees:  raw.maxEmployees != null ? Number(raw.maxEmployees) : raw.maxUsers != null ? Number(raw.maxUsers) || null : null,
     maxCampaigns:  raw.maxCampaigns != null ? Number(raw.maxCampaigns) : raw.max_campaigns != null ? Number(raw.max_campaigns) : null,
+    maxCampaignsPerDay: raw.maxCampaignsPerDay != null
+      ? Number(raw.maxCampaignsPerDay) || null
+      : raw.max_campaigns_per_day != null
+        ? Number(raw.max_campaigns_per_day) || null
+        : null,
+    apiQuotaMonthly: features.apiQuotaMonthly != null
+      ? Number(features.apiQuotaMonthly) || null
+      : null,
     stripePriceId: String(raw.gatewayPriceId ?? raw.gateway_price_id ?? raw.stripePriceId ?? raw.stripe_price_id ?? ''),
+    isActive: raw.isActive !== false,
   };
 }
 
@@ -156,23 +175,64 @@ function adaptSubscription(rawResponse: Record<string, unknown>): Subscription {
 
 /** Create a billing plan */
 export async function createBillingPlan(values: BillingPlanFormValues): Promise<BillingPlan> {
-  const raw = await apiClient.post<Record<string, unknown>>('/api/plans', getAppToken, {
+  const raw = await apiClient.post<Record<string, unknown>>('/api/admin/plans', getAdminToken, {
     name: values.name,
     description: values.description,
     price: values.priceMonthly,
     currency: values.priceCurrency.toLowerCase(),
     billingCycle: 'MONTHLY',
     maxCampaigns: values.maxCampaigns ?? 0,
+    maxCampaignsPerDay: values.maxCampaignsPerDay ?? 0,
     maxUsers: values.maxEmployees ?? 0,
-    features: Object.fromEntries(values.features.map((feature) => [feature, true])),
+    features: {
+      ...Object.fromEntries(values.features.map((feature) => [feature, true])),
+      apiQuotaMonthly: values.apiQuotaMonthly ?? 0,
+    },
   });
   return adaptPlan(raw);
+}
+
+export async function updateBillingPlan(
+  planId: string,
+  values: BillingPlanFormValues,
+  isActive = true,
+): Promise<BillingPlan> {
+  const raw = await apiClient.patch<Record<string, unknown>>(
+    `/api/admin/plans/${encodeURIComponent(planId)}`,
+    getAdminToken,
+    {
+      name: values.name,
+      description: values.description,
+      price: values.priceMonthly,
+      currency: values.priceCurrency.toLowerCase(),
+      billingCycle: 'MONTHLY',
+      maxCampaigns: values.maxCampaigns ?? 0,
+      maxCampaignsPerDay: values.maxCampaignsPerDay ?? 0,
+      maxUsers: values.maxEmployees ?? 0,
+      features: {
+        ...Object.fromEntries(values.features.map((feature) => [feature, true])),
+        apiQuotaMonthly: values.apiQuotaMonthly ?? 0,
+      },
+      isActive,
+    },
+  );
+  return adaptPlan(raw);
+}
+
+export async function deactivateBillingPlan(planId: string): Promise<void> {
+  await apiClient.delete(`/api/admin/plans/${encodeURIComponent(planId)}`, getAdminToken);
 }
 
 /** List all billing plans */
 export async function listBillingPlans(): Promise<BillingPlan[]> {
   const raw = await apiClient.get<unknown[]>('/api/plans', getAppToken);
   if (!Array.isArray(raw)) throw new Error('The plans API returned an invalid response.');
+  return raw.map((r) => adaptPlan(r as Record<string, unknown>));
+}
+
+export async function listAdminBillingPlans(): Promise<BillingPlan[]> {
+  const raw = await apiClient.get<unknown[]>('/api/admin/plans', getAdminToken);
+  if (!Array.isArray(raw)) throw new Error('The admin plans API returned an invalid response.');
   return raw.map((r) => adaptPlan(r as Record<string, unknown>));
 }
 

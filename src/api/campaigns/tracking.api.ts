@@ -28,6 +28,7 @@ interface RawTrackingEvent {
 function deriveEventType(raw: RawTrackingEvent): TrackingEventType | null {
   const t = String(raw.type ?? '').toLowerCase();
   if (t === 'sent' || t === 'email_sent') return 'email_sent';
+  if (t === 'email_failed') return 'email_failed';
   if (t === 'opened' || t === 'pixel_open' || t === 'open') return 'pixel_open';
   if (t === 'landing_view' || t === 'landing' || t === 'submitted') return 'landing_view';
   if (t === 'clicked' || t === 'link_click' || t === 'click') return 'link_click';
