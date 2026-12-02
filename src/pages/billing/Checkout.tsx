@@ -19,7 +19,8 @@ import {
   type Subscription,
   type PaymentProvider,
 } from '../../api/billing/billing.api';
-import { PaymentGatewayChooser } from './PaymentGatewayChooser';
+import { useToastFeedback } from '../../hooks/useToastFeedback';
+
 
 // ── Icons ─────────────────────────────────────────────────────────────────────
 const IC_CHECK = (
@@ -216,10 +217,8 @@ export function BillingCheckout() {
   const [sub, setSub]                 = useState<Subscription | null>(null);
   const [loading, setLoading]         = useState(true);
   const [checkingOut, setCheckingOut] = useState<string | null>(null);
-  const [paymentProviders, setPaymentProviders] = useState<PaymentProvider[]>([]);
-  const [selectedPlan, setSelectedPlan] = useState<BillingPlan | null>(null);
-  const [toast, setToast]             = useState('');
-  const [loadError, setLoadError]     = useState('');
+  const [toast, setToast] = useToastFeedback('', 'auto');
+  const [loadError, setLoadError] = useToastFeedback('', 'error');
 
   useEffect(() => {
     Promise.allSettled([listBillingPlans(), getCurrentSubscription(), listPaymentGateways()])

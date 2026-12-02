@@ -27,7 +27,12 @@ export interface BillingPlan {
   maxCampaignsPerDay: number | null;
   apiQuotaMonthly: number | null;
   stripePriceId: string;
-  isActive: boolean;
+  billingCycle?: string;
+  maxCampaignsPerDay?: number | null;
+  maxUsers?: number | null;
+  trialDays?: number;
+  isActive?: boolean;
+  featureValues?: Record<string, boolean | number | string>;
 }
 
 export interface Subscription {
@@ -97,6 +102,34 @@ export interface BillingInvoice {
   receiptUrl: string | null;
 }
 
+export interface SubscriptionUsage {
+  maxCampaigns: number;
+  maxUsers: number;
+  monthlyApiQuota: number;
+  usedApiRequests: number;
+  remainingApiRequests: number;
+  usedCampaigns: number;
+  usedUsers: number;
+  remainingCampaigns: number;
+  remainingUsers: number;
+}
+
+export interface SubscriptionPayment {
+  id: string;
+  amount?: number;
+  currency?: string;
+  status?: string;
+  createdAt?: string;
+  paymentDate?: string;
+  [key: string]: unknown;
+}
+
+export interface CurrentSubscriptionResponse {
+  subscription: Subscription | null;
+  payments: SubscriptionPayment[];
+  usage: SubscriptionUsage | null;
+}
+
 export interface CheckoutSession {
   sessionId: string;
   url: string;
@@ -113,6 +146,13 @@ function adaptPlan(raw: Record<string, unknown>): BillingPlan {
   const features = raw.features && typeof raw.features === 'object'
     ? raw.features as Record<string, unknown>
     : {};
+  const featureValues = raw.features && typeof raw.features === 'object' && !Array.isArray(raw.features)
+    ? Object.fromEntries(
+        Object.entries(features).filter(([, value]) =>
+          typeof value === 'boolean' || typeof value === 'number' || typeof value === 'string',
+        ),
+      ) as Record<string, boolean | number | string>
+    : undefined;
   return {
     id:            String(raw.id ?? ''),
     name:          String(raw.name ?? ''),
@@ -135,7 +175,12 @@ function adaptPlan(raw: Record<string, unknown>): BillingPlan {
       ? Number(features.apiQuotaMonthly) || null
       : null,
     stripePriceId: String(raw.gatewayPriceId ?? raw.gateway_price_id ?? raw.stripePriceId ?? raw.stripe_price_id ?? ''),
-    isActive: raw.isActive !== false,
+    billingCycle: raw.billingCycle == null && raw.billing_cycle == null ? undefined : String(raw.billingCycle ?? raw.billing_cycle),
+    maxCampaignsPerDay: raw.maxCampaignsPerDay != null ? Number(raw.maxCampaignsPerDay) : raw.max_campaigns_per_day != null ? Number(raw.max_campaigns_per_day) : null,
+    maxUsers: raw.maxUsers != null ? Number(raw.maxUsers) : raw.maxEmployees != null ? Number(raw.maxEmployees) : null,
+    trialDays: raw.trialDays != null ? Number(raw.trialDays) : raw.trial_days != null ? Number(raw.trial_days) : undefined,
+    isActive: typeof raw.isActive === 'boolean' ? raw.isActive : typeof raw.is_active === 'boolean' ? raw.is_active : undefined,
+    featureValues,
   };
 }
 
@@ -270,9 +315,58 @@ export async function selectFreeBillingPlan(planId: string): Promise<void> {
 }
 
 /** Get the current subscription for the org */
-export async function getCurrentSubscription(): Promise<Subscription | null> {
-  const raw = await apiClient.get<Record<string, unknown> | null>('/api/subscriptions/current', getAppToken);
-  return raw ? adaptSubscription(raw) : null;
+/** Get current subscription, payments and usage for the organisation */
+export async function getCurrentSubscription(): Promise<CurrentSubscriptionResponse> {
+  const raw = await apiClient.get<Record<string, unknown> | null>(
+    '/api/subscriptions/current',
+    getAppToken
+  );
+
+  if (!raw) {
+    return {
+      subscription: null,
+      payments: [],
+      usage: null,
+    };
+  }
+
+  const subscriptionRaw =
+    raw.subscription &&
+    typeof raw.subscription === 'object'
+      ? raw.subscription as Record<string, unknown>
+      : null;
+
+  const usageRaw =
+    raw.usage &&
+    typeof raw.usage === 'object'
+      ? raw.usage as Record<string, unknown>
+      : null;
+
+  const paymentsRaw = Array.isArray(raw.payments)
+    ? raw.payments
+    : [];
+
+  return {
+    subscription: subscriptionRaw
+      ? adaptSubscription(raw)
+      : null,
+
+    payments: paymentsRaw as SubscriptionPayment[],
+
+    usage: usageRaw
+      ? {
+          maxCampaigns: Number(usageRaw.maxCampaigns ?? 0),
+          maxUsers: Number(usageRaw.maxUsers ?? 0),
+          monthlyApiQuota: Number(usageRaw.monthlyApiQuota ?? 0),
+          usedApiRequests: Number(usageRaw.usedApiRequests ?? 0),
+          remainingApiRequests: Number(usageRaw.remainingApiRequests ?? 0),
+          usedCampaigns: Number(usageRaw.usedCampaigns ?? 0),
+          usedUsers: Number(usageRaw.usedUsers ?? 0),
+          remainingCampaigns: Number(usageRaw.remainingCampaigns ?? 0),
+          remainingUsers: Number(usageRaw.remainingUsers ?? 0),
+        }
+      : null,
+  };
 }
 
 /** Cancel the current subscription (at period end) */
