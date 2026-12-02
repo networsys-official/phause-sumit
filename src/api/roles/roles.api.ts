@@ -5,6 +5,8 @@
  * Endpoints:
  *   GET    /api/admin/roles              — List roles
  *   POST   /api/admin/roles              — Create role (with permissions array)
+ *   GET    /api/admin/permissions        — List permission catalog
+ *   POST   /api/admin/permissions        — Add a permission key
  *   POST   /api/admin/roles/assign       — Assign a role to an org user
  *   PATCH  /api/admin/roles/:roleName    — Update a role's permissions
  *   DELETE /api/admin/roles/:roleName    — Delete a role
@@ -32,82 +34,91 @@ export interface RoleAssignment {
 
 export type RoleFormValues = Pick<Role, 'name' | 'permissions'>;
 
-// ── All available permissions (grouped for the UI) ────────────────────────────
+export interface PermissionCatalogItem {
+  key: string;
+  description: string | null;
+}
 
-export const PERMISSION_GROUPS: Array<{ group: string; permissions: Array<{ key: string; label: string }> }> = [
-  {
-    group: 'Organisations',
-    permissions: [
-      { key: 'organization:read', label: 'View organization' },
-      { key: 'organization:create', label: 'Create organization' },
-      { key: 'organization:manage', label: 'Manage organization' },
-      { key: 'organization:authorize', label: 'Authorize organization' },
-    ],
-  },
-  {
-    group: 'Employees',
-    permissions: [
-      { key: 'employee:read', label: 'View employees' },
-      { key: 'employee:create', label: 'Add employee' },
-      { key: 'employee:manage', label: 'Manage employees' },
-    ],
-  },
-  {
-    group: 'Campaigns',
-    permissions: [
-      { key: 'campaign:read', label: 'View campaigns' },
-      { key: 'campaign:create', label: 'Create campaign' },
-      { key: 'campaign:dispatch', label: 'Dispatch campaign' },
-      { key: 'campaign:manage', label: 'Manage campaigns' },
-    ],
-  },
-  {
-    group: 'Templates',
-    permissions: [
-      { key: 'template:read', label: 'View templates' },
-      { key: 'template:create', label: 'Create template' },
-      { key: 'template:manage', label: 'Manage templates' },
-    ],
-  },
-  {
-    group: 'Reports & Risk',
-    permissions: [
-      { key: 'report:read', label: 'View reports' },
-      { key: 'report:generate', label: 'Generate reports' },
-      { key: 'risk:read', label: 'View risk scores' },
-    ],
-  },
-  {
-    group: 'Training',
-    permissions: [
-      { key: 'training:read',     label: 'View training modules' },
-      { key: 'training:create',   label: 'Create training module' },
-      { key: 'training:complete', label: 'Record completions' },
-    ],
-  },
-  {
-    group: 'Billing',
-    permissions: [
-      { key: 'plan:read', label: 'View plans' },
-      { key: 'plan:create', label: 'Create plans' },
-      { key: 'plan:manage', label: 'Manage plans' },
-      { key: 'subscription:read', label: 'View subscription' },
-      { key: 'subscription:manage', label: 'Manage subscription' },
-    ],
-  },
-  {
-    group: 'RBAC',
-    permissions: [
-      { key: 'role:create', label: 'Create roles' },
-      { key: 'role:assign', label: 'Assign roles to users' },
-    ],
-  },
-];
+export interface PermissionGroup {
+  group: string;
+  permissions: Array<{ key: string; label: string }>;
+}
 
-// All permission keys flat
-export const ALL_PERMISSIONS = PERMISSION_GROUPS.flatMap((g) =>
-  g.permissions.map((p) => p.key),
-);
+const RESOURCE_GROUPS: Record<string, string> = {
+  organization: 'Organisations',
+  employee: 'Employees',
+  campaign: 'Campaigns',
+  template: 'Templates',
+  report: 'Reports & Risk',
+  risk: 'Reports & Risk',
+  training: 'Training',
+  plan: 'Billing',
+  subscription: 'Billing',
+  role: 'RBAC',
+  'org-user': 'Access Control',
+};
+
+const RESOURCE_LABELS: Record<string, { singular: string; plural: string }> = {
+  organization: { singular: 'organization', plural: 'organizations' },
+  employee: { singular: 'employee', plural: 'employees' },
+  campaign: { singular: 'campaign', plural: 'campaigns' },
+  template: { singular: 'template', plural: 'templates' },
+  report: { singular: 'report', plural: 'reports' },
+  risk: { singular: 'risk score', plural: 'risk scores' },
+  training: { singular: 'training module', plural: 'training modules' },
+  plan: { singular: 'plan', plural: 'plans' },
+  subscription: { singular: 'subscription', plural: 'subscriptions' },
+  role: { singular: 'role', plural: 'roles' },
+  'org-user': { singular: 'organization user', plural: 'organization users' },
+};
+
+const ACTION_LABELS: Record<string, string> = {
+  read: 'View',
+  create: 'Create',
+  manage: 'Manage',
+  dispatch: 'Dispatch',
+  generate: 'Generate',
+  authorize: 'Authorize',
+  complete: 'Record completion for',
+};
+
+function titleCase(value: string): string {
+  return value
+    .split(/[-_]/)
+    .filter(Boolean)
+    .map((part) => part[0].toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+function permissionLabel(permission: PermissionCatalogItem): string {
+  if (permission.description?.trim()) return permission.description.trim();
+  const [resource, action] = permission.key.split(':', 2);
+  const resourceLabels = RESOURCE_LABELS[resource];
+  if (!action || !resourceLabels) return titleCase(resource);
+  const verb = ACTION_LABELS[action] ?? titleCase(action);
+  const noun = action === 'read' || action === 'manage'
+    ? resourceLabels.plural
+    : resourceLabels.singular;
+  return `${verb} ${noun}`;
+}
+
+/** Group catalog entries for role forms without maintaining a hardcoded key list. */
+export function groupPermissions(permissions: PermissionCatalogItem[]): PermissionGroup[] {
+  const groups = new Map<string, PermissionGroup['permissions']>();
+  for (const permission of permissions) {
+    const resource = permission.key.split(':', 1)[0];
+    const group = RESOURCE_GROUPS[resource] ?? titleCase(resource);
+    const items = groups.get(group) ?? [];
+    items.push({ key: permission.key, label: permissionLabel(permission) });
+    groups.set(group, items);
+  }
+  return [...groups.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([group, items]) => ({
+      group,
+      permissions: items.sort((left, right) => left.key.localeCompare(right.key)),
+    }));
+}
 
 // ── Adapters ──────────────────────────────────────────────────────────────────
 
@@ -128,6 +139,41 @@ export async function listRoles(): Promise<Role[]> {
   const raw = await apiClient.get<unknown[]>('/api/admin/roles', getAdminToken);
   if (!Array.isArray(raw)) throw new Error('The roles API returned an invalid response.');
   return raw.map((r) => adaptRole(r as Record<string, unknown>));
+}
+
+/** List the database-backed permission catalog — GET /api/admin/permissions */
+export async function listPermissionCatalog(): Promise<PermissionCatalogItem[]> {
+  const raw = await apiClient.get<unknown[]>('/api/admin/permissions', getAdminToken);
+  if (!Array.isArray(raw)) throw new Error('The permissions API returned an invalid response.');
+  return raw.map((entry) => {
+    if (!entry || typeof entry !== 'object' || typeof (entry as Record<string, unknown>).key !== 'string') {
+      throw new Error('The permissions API returned an invalid permission entry.');
+    }
+    const record = entry as Record<string, unknown>;
+    return {
+      key: record.key as string,
+      description: typeof record.description === 'string' ? record.description : null,
+    };
+  });
+}
+
+/** Add a permission key to the catalog — POST /api/admin/permissions */
+export async function createPermission(
+  key: string,
+  description?: string,
+): Promise<PermissionCatalogItem> {
+  const raw = await apiClient.post<Record<string, unknown>>(
+    '/api/admin/permissions',
+    getAdminToken,
+    { key, description },
+  );
+  if (typeof raw?.key !== 'string') {
+    throw new Error('The permissions API returned an invalid permission entry.');
+  }
+  return {
+    key: raw.key,
+    description: typeof raw.description === 'string' ? raw.description : null,
+  };
 }
 
 /** Create a role — POST /api/admin/roles */
