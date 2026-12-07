@@ -1,7 +1,7 @@
 /*
  * Phause — Organisation overview (route "organisations/org").
  *
- * Same shell as OrgUser: an 11-column table (Id, Name, Verified Domains,
+ * Same shell as OrgUser: an 11-column table (Id, Name, Domain Records,
  * Plan, Auth Ref, Auth Accept, Auth Signature, Auth At, Region, Disclaimer
  * Enabled, Action), 10-per-page pagination, a running total, and a
  * "Create Organisation" button (top-right) that pops a form as a centered,
@@ -32,9 +32,6 @@ const ICON_CHEV_LEFT = (
 );
 const ICON_CHEV_RIGHT = (
   <svg className="ax-btn__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l6 6l-6 6" /></svg>
-);
-const ICON_X_SMALL = (
-  <svg viewBox="0 0 24 24" width={12} height={12} fill="none" stroke="currentColor" strokeWidth={2.25} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 6l-12 12" /><path d="M6 6l12 12" /></svg>
 );
 const ICON_ROE = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -73,7 +70,6 @@ const formatDate = (iso: string) =>
 /* ---------------------------------------------------------------- modal */
 interface CreateOrgFormState {
   name: string;
-  verifyDomain: string[];
   region: string;
   disclaimerEnabled: boolean;
 }
@@ -86,8 +82,6 @@ function CreateOrganisationModal({
   onSubmit: (values: CreateOrgFormState) => Promise<void> | void;
 }) {
   const [name, setName] = useState('');
-  const [domains, setDomains] = useState<string[]>([]);
-  const [domainInput, setDomainInput] = useState('');
   const [region, setRegion] = useState(REGIONS[0]);
   const [disclaimerEnabled, setDisclaimerEnabled] = useState(true);
 
@@ -95,36 +89,13 @@ function CreateOrganisationModal({
   const [error, setError] = useToastFeedback('', 'error');
 
   const titleId = 'org-modal-title';
-  const domainRe = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
-
-  const addDomain = () => {
-    const value = domainInput.trim().toLowerCase();
-    if (!value) return;
-    if (!domainRe.test(value)) { setError('Enter a valid domain, like acme.com.'); return; }
-    if (domains.includes(value)) { setDomainInput(''); return; }
-    setDomains((d) => [...d, value]);
-    setDomainInput('');
-    setError('');
-  };
-
-  const removeDomain = (value: string) => setDomains((d) => d.filter((x) => x !== value));
-
-  const handleDomainKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' || e.key === ',') {
-      e.preventDefault();
-      addDomain();
-    }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (domains.length === 0) { setError('Add at least one verified email domain.'); return; }
     setBusy(true);
     setError('');
     try {
       await onSubmit({
         name: name.trim(),
-        verifyDomain: domains.map((domain) => domain.trim().toLowerCase()),
         region,
         disclaimerEnabled,
       });
@@ -190,45 +161,9 @@ function CreateOrganisationModal({
               />
             </div>
 
-            <div className="ax-field">
-              <label className="ax-field__label" htmlFor="co-domain">Verified email domains</label>
-              <div className="ax-input-group">
-                <input
-                  id="co-domain"
-                  className="ax-input"
-                  type="text"
-                  placeholder="acme.com"
-                  value={domainInput}
-                  onChange={(e) => setDomainInput(e.target.value)}
-                  onKeyDown={handleDomainKeyDown}
-                />
-                <button type="button" className="ax-btn ax-btn--secondary ax-input-group__addon" onClick={addDomain}>
-                  Add
-                </button>
-              </div>
-              {domains.length > 0 && (
-                <div className="ax-cluster" style={{ gap: 'var(--ax-space-2)', marginTop: 'var(--ax-space-2)', flexWrap: 'wrap' }}>
-                  {domains.map((d) => (
-                    <span
-                      key={d}
-                      className="ax-badge ax-badge--soft ax-badge--pill"
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                    >
-                      {d}
-                      <button
-                        type="button"
-                        onClick={() => removeDomain(d)}
-                        aria-label={`Remove ${d}`}
-                        style={{ display: 'inline-flex', border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', padding: 0 }}
-                      >
-                        {ICON_X_SMALL}
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-              <p className="ax-field__hint">Add one or more verified email domains.</p>
-            </div>
+            <p className="ax-field__hint">
+              Verify email domains from SMTP Configuration by adding a DNS TXT record.
+            </p>
 
             <div className="ax-field">
               <label className="ax-field__label" htmlFor="co-region">Region</label>
@@ -616,7 +551,7 @@ export function Org({ onViewOrganisation }: Props) {
                 <tr>
                   {/* <th className="ax-table__th" scope="col">Id</th> */}
                   <th className="ax-table__th" scope="col">Name</th>
-                  <th className="ax-table__th" scope="col">Verified domains</th>
+                  <th className="ax-table__th" scope="col">Domain records</th>
                   <th className="ax-table__th" scope="col">Plan</th>
                   <th className="ax-table__th" scope="col">Auth ref</th>
                   <th className="ax-table__th" scope="col">Auth accept</th>
