@@ -5,14 +5,15 @@
  * Org user sees only items where they hold the required permission.
  * Items with no permission requirement are always visible (e.g. Dashboard).
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { slugFromPath } from '../../lib/manifest';
 import { Icon } from '../ui/Icon';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useAuthStore, getAppToken } from '../../stores/auth.store';
 import { apiClient } from '../../api/client';
-import { SIDEBAR_MENU_ITEMS, type SidebarMenuItem } from '../../lib/sidebar-menus';
+import { SIDEBAR_MENU_ITEMS, type ManagedSidebarMenu, type SidebarMenuItem } from '../../lib/sidebar-menus';
+import { listAvailableSidebarMenus } from '../../api/sidebar-menus.api';
 
 import LogoIcon from '../../image/logo.png';
 import LogoText from '../../image/logo-text.png';
@@ -20,9 +21,8 @@ import LogoText from '../../image/logo-text.png';
 // ── Nav item definition ────────────────────────────────────────────────────────
 type NavItem = SidebarMenuItem & {
   children?: Array<{ slug: string; to: string; label: string }>;
+  external?: boolean;
 };
-
-const NAV_ITEMS: NavItem[] = SIDEBAR_MENU_ITEMS;
 
 export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
   const location   = useLocation();
@@ -40,6 +40,40 @@ export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
   const permissions = useAuthStore((s) => s.permissions);
   const appToken    = useAuthStore((s) => s.appToken);
   const [permissionRefreshFailed, setPermissionRefreshFailed] = useState(false);
+  const [configuredMenus, setConfiguredMenus] = useState<ManagedSidebarMenu[]>([]);
+  const [menuRefreshFailed, setMenuRefreshFailed] = useState(false);
+
+  const navItems = useMemo<NavItem[]>(() => [
+    ...SIDEBAR_MENU_ITEMS,
+    ...configuredMenus.map((menu) => ({
+      slug: `custom-${menu.id}`,
+      to: menu.target,
+      label: menu.label,
+      icon: menu.icon,
+      section: menu.section,
+      permission: menu.permissionKey,
+      external: menu.destinationType === 'external',
+    })),
+  ], [configuredMenus]);
+
+  useEffect(() => {
+    setConfiguredMenus([]);
+    setMenuRefreshFailed(false);
+    if (userRole === null) return;
+    let active = true;
+    listAvailableSidebarMenus()
+      .then((menus) => {
+        if (!active) return;
+        setConfiguredMenus(menus);
+        setMenuRefreshFailed(false);
+      })
+      .catch(() => {
+        if (active) setMenuRefreshFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [appToken, userRole]);
 
   // Fetch fresh permissions from the server whenever the Sidebar mounts or
   // the appToken changes. This ensures roles assigned after login are visible
@@ -97,7 +131,7 @@ export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
   }
 
   // Derive which sections to render (only sections that have ≥1 visible item)
-  const visibleItems = NAV_ITEMS.filter(canSee).filter((item) => {
+  const visibleItems = navItems.filter(canSee).filter((item) => {
     if (!filter.trim()) return true;
     const query = filter.toLowerCase();
     return item.label.toLowerCase().includes(query) ||
@@ -122,7 +156,7 @@ export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
     }
 
     const slugs = [item.slug, ...(item.alsoActive ?? [])];
-    const isActive = slugs.some((s) =>
+    const isActive = !item.external && slugs.some((s) =>
       s.includes('*') ? activeSlug.startsWith(s.replace('*', '')) : activeSlug === s,
     );
 
@@ -178,10 +212,25 @@ export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
       continue;
     }
 
-    rendered.push(
+    const linkClass = `ax-nav__item ax-nav__item--child${isActive ? ' ax-nav__item--active is-active' : ''}`;
+    rendered.push(item.external ? (
+      <a
+        key={item.slug}
+        className={linkClass}
+        role="treeitem"
+        aria-level={item.section ? 2 : 1}
+        href={item.to}
+        target="_blank"
+        rel="noopener noreferrer"
+        tabIndex={-1}
+      >
+        <Icon name={item.icon} className="ax-nav__icon" />
+        <span className="ax-nav__label">{item.label}</span>
+      </a>
+    ) : (
       <Link
         key={item.slug}
-        className={`ax-nav__item ax-nav__item--child${isActive ? ' ax-nav__item--active is-active' : ''}`}
+        className={linkClass}
         role="treeitem"
         aria-level={item.section ? 2 : 1}
         aria-current={isActive ? 'page' : undefined}
@@ -190,8 +239,8 @@ export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
       >
         <Icon name={item.icon} className="ax-nav__icon" />
         <span className="ax-nav__label">{item.label}</span>
-      </Link>,
-    );
+      </Link>
+    ));
   }
 
   // Dashboard always gets its own top-level style
@@ -235,14 +284,16 @@ export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
 
       {/* ===== NAV TREE ===== */}
       <nav className="ax-sidebar__nav" role="tree" aria-label="Main menu">
-        {permissionRefreshFailed && userRole === 'org_user' && (
+        {(permissionRefreshFailed && userRole === 'org_user') || menuRefreshFailed ? (
           <p role="status" style={{ padding:'var(--ax-space-3) var(--ax-space-4)', fontSize:'var(--ax-text-2xs)', color:'var(--ax-viz-amber)', lineHeight:1.5 }}>
-            Sidebar access could not be refreshed. Reload the page to retry.
+            {permissionRefreshFailed && userRole === 'org_user'
+              ? 'Sidebar access could not be refreshed. Reload the page to retry.'
+              : 'Custom sidebar menus could not be loaded. Reload the page to retry.'}
           </p>
-        )}
+        ) : null}
 
         {/* Dashboard (top-level, always visible) */}
-        {canSee(NAV_ITEMS[0]) && (
+        {canSee(navItems[0]) && (
           <Link
             className={`ax-nav__item ax-nav__item--parent${activeSlug === 'dashboard' || activeSlug === '' ? ' ax-nav__item--active is-active' : ''}`}
             role="treeitem"
@@ -257,7 +308,7 @@ export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
         )}
 
         {/* All other items (skip dashboard — index 0) */}
-        {visibleItems[0] === NAV_ITEMS[0] ? rendered.slice(1) : rendered}
+        {visibleItems[0] === navItems[0] ? rendered.slice(1) : rendered}
 
         {/* No access message for org users with no permissions */}
         {!isAdmin && visibleItems.length <= 1 && (

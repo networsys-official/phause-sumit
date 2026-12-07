@@ -10,6 +10,60 @@ export interface SidebarMenuItem {
   alsoActive?: string[];
 }
 
+export interface ManagedSidebarMenu {
+  id: string;
+  label: string;
+  section: string;
+  icon: string;
+  destinationType: 'internal' | 'external';
+  target: string;
+  permissionKey: string;
+  enabled: boolean;
+  sortOrder: number;
+}
+
+export interface InternalMenuDestination {
+  path: string;
+  label: string;
+  section: string;
+  icon: string;
+  permission: string;
+}
+
+export const INTERNAL_MENU_DESTINATIONS: InternalMenuDestination[] = [
+  { path: '/organisations/org', label: 'Org', section: 'Organisations', icon: 'building', permission: 'organization:read' },
+  { path: '/organisations/org-user', label: 'Org User', section: '', icon: 'user', permission: 'org-user' },
+  { path: '/employees', label: 'Employees', section: 'Employees', icon: 'users-group', permission: 'employee:read' },
+  { path: '/templates', label: 'Templates', section: 'Templates', icon: 'article', permission: 'template:read' },
+  { path: '/api/campaigns', label: 'Campaigns', section: 'Campaigns', icon: 'article', permission: 'campaign:read' },
+  { path: '/api/campaigns/new', label: 'Create Campaign', section: 'Campaigns', icon: 'apps', permission: 'campaign:create' },
+  { path: '/tracking-events', label: 'Tracking Events', section: '', icon: 'activity', permission: 'campaign:read' },
+  { path: '/reports', label: 'Reports & Risk Scores', section: 'Reports', icon: 'files', permission: 'report:read' },
+  { path: '/training', label: 'Training & Remediation', section: 'Training', icon: 'apps', permission: 'training:read' },
+  { path: '/billing', label: 'Billing & Plans', section: 'Billing', icon: 'apps', permission: 'subscription:read' },
+];
+
+export const MENU_ICON_OPTIONS = [
+  'layout-dashboard',
+  'apps',
+  'shopping-bag',
+  'shopping-cart',
+  'users-group',
+  'mail',
+  'folders',
+  'currency-bitcoin',
+  'diamond',
+  'briefcase-2',
+  'article',
+  'files',
+  'lock',
+  'alert-triangle',
+  'components',
+  'activity',
+  'building',
+  'user',
+];
+
 export const MENU_PERMISSIONS = {
   organizations: 'organization:read',
   employees: 'employee:read',
@@ -51,6 +105,7 @@ export interface SidebarMenuPermissionOption {
 
 export function getSidebarMenuPermissionOptions(
   registeredPermissions: string[],
+  managedMenus: ManagedSidebarMenu[] = [],
 ): SidebarMenuPermissionOption[] {
   const grouped = new Map<string, SidebarMenuPermissionOption>();
   for (const item of ROLE_ASSIGNABLE_SIDEBAR_MENUS) {
@@ -62,6 +117,17 @@ export function getSidebarMenuPermissionOptions(
     };
     option.labels.push(item.label);
     grouped.set(item.permission, option);
+  }
+  for (const item of managedMenus) {
+    if (!item.enabled || !registeredPermissions.includes(item.permissionKey)) continue;
+    const option = grouped.get(item.permissionKey) ?? {
+      permission: item.permissionKey,
+      labels: [],
+      section: item.section,
+    };
+    if (!option.labels.includes(item.label)) option.labels.push(item.label);
+    if (!option.section && item.section) option.section = item.section;
+    grouped.set(item.permissionKey, option);
   }
   return [...grouped.values()];
 }

@@ -28,8 +28,11 @@ import { useApiErrorHandler } from '../../hooks/useApiErrorHandler';
 import { useToastFeedback } from '../../hooks/useToastFeedback';
 import {
   getSidebarMenuPermissionOptions,
+  type ManagedSidebarMenu,
   type SidebarMenuPermissionOption,
 } from '../../lib/sidebar-menus';
+import { listAdminSidebarMenus } from '../../api/sidebar-menus.api';
+import { SidebarMenuCatalog } from './SidebarMenuCatalog';
 
 
 // ── icons ─────────────────────────────────────────────────────────────────────
@@ -683,7 +686,22 @@ function PermissionCatalogScreen({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useToastFeedback('', 'error');
   const [success, setSuccess] = useToastFeedback(false, 'success', 'Permission added to catalog.');
+  const [search, setSearch] = useState('');
   const groups = useMemo(() => groupPermissions(permissions), [permissions]);
+  const filteredGroups = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return groups;
+    return groups
+      .map((group) => ({
+        ...group,
+        permissions: group.permissions.filter((permission) => {
+          const description = permissions.find((entry) => entry.key === permission.key)?.description ?? '';
+          return `${group.group} ${permission.label} ${permission.key} ${description}`.toLowerCase().includes(query);
+        }),
+      }))
+      .filter((group) => group.permissions.length > 0);
+  }, [groups, permissions, search]);
+  const visibleCount = filteredGroups.reduce((count, group) => count + group.permissions.length, 0);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -755,7 +773,11 @@ function PermissionCatalogScreen({
         <div className="ax-card__header">
           <div className="ax-card__titles">
             <h2 className="ax-card__title">Permission catalog</h2>
-            <p className="ax-card__subtitle">{permissions.length} registered permission{permissions.length !== 1 ? 's' : ''}.</p>
+            <p className="ax-card__subtitle">
+              {search.trim()
+                ? `Showing ${visibleCount} of ${permissions.length} permissions.`
+                : `${permissions.length} registered permission${permissions.length !== 1 ? 's' : ''}.`}
+            </p>
           </div>
         </div>
         {loading ? (
@@ -763,26 +785,42 @@ function PermissionCatalogScreen({
         ) : permissions.length === 0 ? (
           <div className="ax-card__body" style={{ color:'var(--ax-text-subtle)' }}>No permissions are registered yet.</div>
         ) : (
-          <div className="ax-card__body" style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(min(280px,100%),1fr))', gap:'var(--ax-space-5)' }}>
-            {groups.map((group) => (
-              <div key={group.group}>
-                <p style={{ margin:'0 0 var(--ax-space-2)', fontSize:'var(--ax-text-xs)', fontWeight:700, textTransform:'uppercase', letterSpacing:'.06em', color:'var(--ax-text-muted)' }}>
-                  {group.group}
-                </p>
-                <div style={{ display:'flex', flexDirection:'column', gap:'var(--ax-space-2)' }}>
-                  {group.permissions.map((permission) => {
-                    const catalogEntry = permissions.find((entry) => entry.key === permission.key);
-                    return (
-                      <div key={permission.key} style={{ display:'flex', flexDirection:'column', gap:3, padding:'var(--ax-space-2)', border:'1px solid var(--ax-border)', borderRadius:'var(--ax-radius-md)' }}>
-                        <span style={{ fontSize:'var(--ax-text-xs)', color:'var(--ax-text-strong)' }}>{permission.label}</span>
-                        <code style={{ overflowWrap:'anywhere', fontSize:'var(--ax-text-2xs)', color:'var(--ax-text-subtle)', fontFamily:'var(--ax-font-mono)' }}>{permission.key}</code>
-                        {catalogEntry?.description && <span style={{ fontSize:'var(--ax-text-2xs)', color:'var(--ax-text-muted)' }}>{catalogEntry.description}</span>}
-                      </div>
-                    );
-                  })}
-                </div>
+          <div className="ax-card__body" style={{ display:'grid', gap:'var(--ax-space-5)' }}>
+            <div className="ax-field">
+              <label className="ax-label" htmlFor="permission-catalog-search">Search permissions</label>
+              <input
+                id="permission-catalog-search"
+                className="ax-input"
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search by name, key, or group…"
+              />
+            </div>
+            {filteredGroups.length === 0 ? (
+              <p role="status" style={{ margin:0, color:'var(--ax-text-subtle)', fontSize:'var(--ax-text-sm)' }}>
+                No permissions match “{search}”.
+              </p>
+            ) : (
+              <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(min(360px,100%),1fr))', gap:'var(--ax-space-4)', alignItems:'start' }}>
+                {filteredGroups.map((group) => (
+                  <section key={group.group} aria-label={`${group.group} permissions`} style={{ minInlineSize:0, border:'1px solid var(--ax-border)', borderRadius:'var(--ax-radius-lg)', background:'var(--ax-surface-subtle)', padding:'var(--ax-space-4)' }}>
+                    <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:'var(--ax-space-3)', marginBottom:'var(--ax-space-3)' }}>
+                      <h3 style={{ margin:0, fontSize:'var(--ax-text-sm)', fontWeight:'var(--ax-weight-semibold)', color:'var(--ax-text-strong)' }}>{group.group}</h3>
+                      <span className="ax-badge ax-badge--soft ax-badge--pill">{group.permissions.length}</span>
+                    </div>
+                    <div style={{ display:'grid', gap:'var(--ax-space-2)' }}>
+                      {group.permissions.map((permission) => (
+                        <div key={permission.key} style={{ display:'grid', gap:'var(--ax-space-1)', padding:'var(--ax-space-3)', border:'1px solid var(--ax-border)', borderRadius:'var(--ax-radius-md)', background:'var(--ax-surface)' }}>
+                          <span style={{ fontSize:'var(--ax-text-sm)', color:'var(--ax-text-strong)' }}>{permission.label}</span>
+                          <code style={{ overflowWrap:'anywhere', fontSize:'var(--ax-text-2xs)', color:'var(--ax-text-subtle)', fontFamily:'var(--ax-font-mono)' }}>{permission.key}</code>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                ))}
               </div>
-            ))}
+            )}
           </div>
         )}
       </section>
@@ -806,15 +844,22 @@ export function RBAC() {
   const [catalogReload, setCatalogReload] = useState(0);
   const [modal, setModal]     = useState<Modal>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'roles' | 'permissions'>('roles');
+  const [activeTab, setActiveTab] = useState<'roles' | 'permissions' | 'menus'>('roles');
+  const [sidebarMenus, setSidebarMenus] = useState<ManagedSidebarMenu[]>([]);
+  const [menuCatalogLoading, setMenuCatalogLoading] = useState(true);
+  const [menuCatalogError, setMenuCatalogError] = useToastFeedback('', 'error');
+  const [menuCatalogReload, setMenuCatalogReload] = useState(0);
   const handleApiError = useApiErrorHandler();
   const permissionGroups = useMemo(
     () => groupPermissions(permissionCatalog),
     [permissionCatalog],
   );
   const menuOptions = useMemo(
-    () => getSidebarMenuPermissionOptions(permissionCatalog.map(({ key }) => key)),
-    [permissionCatalog],
+    () => getSidebarMenuPermissionOptions(
+      permissionCatalog.map(({ key }) => key),
+      sidebarMenus,
+    ),
+    [permissionCatalog, sidebarMenus],
   );
 
   useEffect(() => {
@@ -860,6 +905,26 @@ export function RBAC() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalogReload]);
 
+  useEffect(() => {
+    let active = true;
+    setMenuCatalogLoading(true);
+    setMenuCatalogError('');
+    listAdminSidebarMenus()
+      .then((items) => {
+        if (active) setSidebarMenus(items);
+      })
+      .catch((err: unknown) => {
+        if (active) setMenuCatalogError(handleApiError(err, 'Unable to load sidebar menus.'));
+      })
+      .finally(() => {
+        if (active) setMenuCatalogLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menuCatalogReload]);
+
   function onRoleCreated(r: Role) {
     setRoles((prev) => [r, ...prev]);
     setModal(null);
@@ -869,6 +934,18 @@ export function RBAC() {
     setPermissionCatalog((prev) =>
       [...prev, permission].sort((left, right) => left.key.localeCompare(right.key)),
     );
+  }
+
+  function onMenuCreated(menu: ManagedSidebarMenu) {
+    setSidebarMenus((prev) => [...prev, menu].sort((left, right) => left.label.localeCompare(right.label)));
+  }
+
+  function onMenuUpdated(menu: ManagedSidebarMenu) {
+    setSidebarMenus((prev) => prev.map((item) => item.id === menu.id ? menu : item));
+  }
+
+  function onMenuDeleted(id: string) {
+    setSidebarMenus((prev) => prev.filter((menu) => menu.id !== id));
   }
 
   function onRoleUpdated(r: Role) {
@@ -928,18 +1005,19 @@ export function RBAC() {
         ) : undefined}
       />
       {loadError && <div role="alert" className="ax-alert ax-alert--danger"><p className="ax-alert__message">{loadError}</p></div>}
-      <div className="ax-field" style={{ maxWidth: 420, marginBlockEnd: 'var(--ax-space-5)' }}>
+      {activeTab !== 'menus' && <div className="ax-field" style={{ maxWidth: 420, marginBlockEnd: 'var(--ax-space-5)' }}>
         <label className="ax-label" htmlFor="rbac-tenant">Organization</label>
         <select id="rbac-tenant" className="ax-select" value={orgId ?? ''} onChange={(event) => setOrgId(event.target.value)}>
           <option value="" disabled>Select organization</option>
           {organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}
         </select>
-      </div>
+      </div>}
 
       <div role="tablist" aria-label="RBAC sections" style={{ display:'flex', gap:'var(--ax-space-2)', marginBottom:'var(--ax-space-5)', borderBottom:'1px solid var(--ax-border)' }}>
         {([
           ['roles', 'Roles'],
           ['permissions', 'Permissions'],
+          ['menus', 'Sidebar Menus'],
         ] as const).map(([tab, label]) => (
           <button
             key={tab}
@@ -970,12 +1048,30 @@ export function RBAC() {
           </button>
         </div>
       )}
+      {menuCatalogError && activeTab === 'menus' && (
+        <div role="alert" className="ax-alert ax-alert--danger" style={{ marginBottom:'var(--ax-space-4)' }}>
+          <p className="ax-alert__message">{menuCatalogError}</p>
+          <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => setMenuCatalogReload((value) => value + 1)}>
+            Retry
+          </button>
+        </div>
+      )}
 
       {activeTab === 'permissions' ? (
         <PermissionCatalogScreen
           permissions={permissionCatalog}
           loading={catalogLoading}
           onCreated={onPermissionCreated}
+        />
+      ) : activeTab === 'menus' ? (
+        <SidebarMenuCatalog
+          menus={sidebarMenus}
+          permissions={permissionCatalog}
+          loading={menuCatalogLoading}
+          error=""
+          onCreated={onMenuCreated}
+          onUpdated={onMenuUpdated}
+          onDeleted={onMenuDeleted}
         />
       ) : (
         <>
@@ -1104,32 +1200,38 @@ export function RBAC() {
       </div>
 
       {/* ── Permission reference ───────────────────────────────────────── */}
-        <div className="ax-card ax-col--12" style={{ minInlineSize: 0 }}>
+      <div className="ax-card ax-col--12" style={{ minInlineSize: 0 }}>
         <div className="ax-card__header">
-          <div className="ax-card__titles"><h2 className="ax-card__title">Permission Reference</h2><p className="ax-card__subtitle">Catalog permissions available for role assignment.</p></div>
+          <div className="ax-card__titles">
+            <h2 className="ax-card__title">Permission Reference</h2>
+            <p className="ax-card__subtitle">Browse catalog permissions when configuring a role.</p>
+          </div>
+          <span className="ax-badge">{permissionCatalog.length} permissions</span>
         </div>
         {catalogLoading ? (
           <div className="ax-card__body">Loading permission catalog…</div>
         ) : permissionGroups.length === 0 ? (
           <div className="ax-card__body" style={{ color:'var(--ax-text-subtle)' }}>No permissions are registered yet.</div>
         ) : (
-          <div className="ax-card__body" style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(min(280px,100%),1fr))', gap:'var(--ax-space-5)' }}>
-          {permissionGroups.map((g) => (
-            <div key={g.group}>
-              <p style={{ margin:'0 0 var(--ax-space-2)', fontSize:'var(--ax-text-xs)', fontWeight:700, textTransform:'uppercase', letterSpacing:'.06em', color:'var(--ax-text-muted)' }}>{g.group}</p>
-                  <div style={{ display:'flex', flexDirection:'column', gap:4, minInlineSize: 0 }}>
-                {g.permissions.map((p) => (
-                  <div key={p.key} style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:'var(--ax-space-2)' }}>
-                    <span style={{ minInlineSize: 0, fontSize:'var(--ax-text-xs)', color:'var(--ax-text)' }}>{p.label}</span>
-                    <code style={{ minInlineSize: 0, overflowWrap:'anywhere', textAlign:'end', fontSize:'var(--ax-text-2xs)', color:'var(--ax-text-subtle)', fontFamily:'var(--ax-font-mono)' }}>{p.key}</code>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
+          <div className="ax-card__body" style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(min(260px,100%),1fr))', gap:'var(--ax-space-3)' }}>
+            {permissionGroups.map((group) => (
+              <details key={group.group} style={{ border:'1px solid var(--ax-border)', borderRadius:'var(--ax-radius-md)', padding:'var(--ax-space-3)' }}>
+                <summary style={{ cursor:'pointer', color:'var(--ax-text-strong)', fontWeight:650, fontSize:'var(--ax-text-sm)' }}>
+                  {group.group}<span style={{ marginLeft:'var(--ax-space-2)', color:'var(--ax-text-muted)', fontWeight:400 }}>({group.permissions.length})</span>
+                </summary>
+                <div style={{ display:'grid', gap:'var(--ax-space-2)', marginTop:'var(--ax-space-3)' }}>
+                  {group.permissions.map((permission) => (
+                    <div key={permission.key} style={{ display:'grid', gap:2, paddingTop:'var(--ax-space-2)', borderTop:'1px solid var(--ax-border)' }}>
+                      <span style={{ fontSize:'var(--ax-text-xs)', color:'var(--ax-text)' }}>{permission.label}</span>
+                      <code style={{ overflowWrap:'anywhere', fontSize:'var(--ax-text-2xs)', color:'var(--ax-text-subtle)', fontFamily:'var(--ax-font-mono)' }}>{permission.key}</code>
+                    </div>
+                  ))}
+                </div>
+              </details>
+            ))}
           </div>
         )}
-        </div>
+      </div>
       </div>
         </>
       )}
