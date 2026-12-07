@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState } from 'react';
 // import type { ReactElement } from 'react';
 import { PageHead } from '../../components/shell/PageHead';
-import { listAdminOrganizations, listAllOrgUsers, createOrgUser, updateOrgUser, deleteOrgUser } from '../../api/organisations/orgUsers.api';
+import { listAdminOrganizations, listAllOrgUsers, listTenantOrgUsers, createOrgUser, updateOrgUser, deleteOrgUser } from '../../api/organisations/orgUsers.api';
 import { useAuthStore } from '../../stores/auth.store';
 import { useApiErrorHandler } from '../../hooks/useApiErrorHandler';
 import { useToastFeedback } from '../../hooks/useToastFeedback';
@@ -235,7 +235,9 @@ function UserModal(props: UserModalProps) {
 /* ------------------------------------------------------------------- page */
 export function OrgUser() {
   const orgId = useAuthStore((state) => state.orgId);
+  const userRole = useAuthStore((state) => state.userRole);
   const setOrgId = useAuthStore((state) => state.setOrgId);
+  const isPlatformAdmin = userRole === 'admin';
   const [organizations, setOrganizations] = useState<Array<{ id: string; name: string; region: string }>>([]);
   // allUsers holds the full unfiltered list fetched once on mount
   const [allUsers, setAllUsers] = useState<OrgUserRecord[]>([]);
@@ -248,19 +250,20 @@ export function OrgUser() {
   const [deleting, setDeleting] = useState(false);
   const handleApiError = useApiErrorHandler();
 
-  // Load all orgs and ALL users once on mount
+  // Platform admins see all tenants; org users with org-user permission see only their own tenant.
   useEffect(() => {
-    listAdminOrganizations().then((items) => {
-      setOrganizations(items);
-    }).catch((err: unknown) => {
-      setLoadError(handleApiError(err, 'Unable to load organizations.'));
-    });
+    if (isPlatformAdmin) {
+      listAdminOrganizations().then(setOrganizations).catch((err: unknown) => {
+        setLoadError(handleApiError(err, 'Unable to load organizations.'));
+      });
+    }
 
-    listAllOrgUsers().then(setAllUsers).catch((err: unknown) => {
+    const request = isPlatformAdmin ? listAllOrgUsers() : listTenantOrgUsers();
+    request.then(setAllUsers).catch((err: unknown) => {
       setLoadError(handleApiError(err, 'Unable to load organization users.'));
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [isPlatformAdmin]);
 
   // Derive the displayed list: either all users or filtered by selected org
   const users = filterOrgId
@@ -335,17 +338,17 @@ export function OrgUser() {
     <>
       <PageHead
         title="Organisation Users"
-        subtitle="Everyone with access to this organisation."
-        actions={
+        subtitle={isPlatformAdmin ? 'Manage users across your organizations.' : 'Users in your organization.'}
+        actions={isPlatformAdmin ? (
           <button type="button" className="ax-btn ax-btn--primary" onClick={() => setModal({ mode: 'create' })}>
             {ICON_PLUS}<span className="ax-btn__label">Create User</span>
           </button>
-        }
+        ) : undefined}
       />
       {loadError && <div role="alert" className="ax-alert ax-alert--danger"><p className="ax-alert__message">{loadError}</p></div>}
 
       {/* Org filter dropdown — "All organizations" is the default */}
-      <div className="ax-field" style={{ maxWidth: 420, marginBlockEnd: 'var(--ax-space-5)' }}>
+      {isPlatformAdmin && <div className="ax-field" style={{ maxWidth: 420, marginBlockEnd: 'var(--ax-space-5)' }}>
         <label className="ax-label" htmlFor="org-user-tenant">Filter by Organization</label>
         <select
           id="org-user-tenant"
@@ -360,7 +363,7 @@ export function OrgUser() {
             </option>
           ))}
         </select>
-      </div>
+      </div>}
 
       <div className="ax-dash-grid">
         <section className="ax-card ax-col--12" role="region" aria-label="Organisation Users">
@@ -368,9 +371,11 @@ export function OrgUser() {
             <div className="ax-card__titles">
               <h2 className="ax-card__title">Organisation Users</h2>
               <p className="ax-card__subtitle">
-                {filterOrgId
-                  ? `${total.toLocaleString()} user${total === 1 ? '' : 's'} in ${orgName(filterOrgId)}`
-                  : `${total.toLocaleString()} total user${total === 1 ? '' : 's'} across all organizations`}
+                {!isPlatformAdmin
+                  ? `${total.toLocaleString()} user${total === 1 ? '' : 's'} in your organization`
+                  : filterOrgId
+                    ? `${total.toLocaleString()} user${total === 1 ? '' : 's'} in ${orgName(filterOrgId)}`
+                    : `${total.toLocaleString()} total user${total === 1 ? '' : 's'} across all organizations`}
               </p>
             </div>
           </div>
@@ -380,20 +385,20 @@ export function OrgUser() {
               <thead className="ax-table__head">
                 <tr>
                   {/* <th className="ax-table__th" scope="col">User ID</th> */}
-                  <th className="ax-table__th" scope="col">Organization</th>
+                  {isPlatformAdmin && <th className="ax-table__th" scope="col">Organization</th>}
                   <th className="ax-table__th" scope="col">Email</th>
                   <th className="ax-table__th" scope="col">Role</th>
                   <th className="ax-table__th" scope="col">Consent</th>
-                  <th className="ax-table__th ax-table__th--num" scope="col">Actions</th>
+                  {isPlatformAdmin && <th className="ax-table__th ax-table__th--num" scope="col">Actions</th>}
                 </tr>
               </thead>
               <tbody>
                 {rows.map((u) => (
                   <tr key={u.id} className="ax-table__row">
                     {/* <td className="ax-table__td ax-num" style={{ fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-muted)' }}>{u.id}</td> */}
-                    <td className="ax-table__td" style={{ color: 'var(--ax-text-muted)', fontSize: 'var(--ax-text-sm)' }}>
+                    {isPlatformAdmin && <td className="ax-table__td" style={{ color: 'var(--ax-text-muted)', fontSize: 'var(--ax-text-sm)' }}>
                       {orgName(u.orgId)}
-                    </td>
+                    </td>}
                     <td className="ax-table__td" style={{ color: 'var(--ax-text-strong)' }}>{u.email}</td>
                     <td className="ax-table__td">{roleLabel(u.role)}</td>
                     <td className="ax-table__td">
@@ -401,7 +406,7 @@ export function OrgUser() {
                         <span className="ax-badge__dot" />{u.hasConsent ? 'True' : 'False'}
                       </span>
                     </td>
-                    <td className="ax-table__td ax-table__td--num">
+                    {isPlatformAdmin && <td className="ax-table__td ax-table__td--num">
                       <div className="ax-cluster" style={{ justifyContent: 'flex-end', gap: 'var(--ax-space-4)' }}>
                         <button
                           type="button"
@@ -421,12 +426,12 @@ export function OrgUser() {
                           {ICON_DELETE}
                         </button>
                       </div>
-                    </td>
+                    </td>}
                   </tr>
                 ))}
                 {rows.length === 0 && (
                   <tr>
-                    <td className="ax-table__td" colSpan={6} style={{ textAlign: 'center', color: 'var(--ax-text-subtle)', padding: 'var(--ax-space-6)' }}>
+                    <td className="ax-table__td" colSpan={isPlatformAdmin ? 5 : 3} style={{ textAlign: 'center', color: 'var(--ax-text-subtle)', padding: 'var(--ax-space-6)' }}>
                       {allUsers.length === 0 ? 'No users yet.' : 'No users match the selected organization.'}
                     </td>
                   </tr>
@@ -454,7 +459,7 @@ export function OrgUser() {
         </section>
       </div>
 
-      {modal?.mode === 'create' && (
+      {isPlatformAdmin && modal?.mode === 'create' && (
         <UserModal
           mode="create"
           initial={{ email: '', password: '', role: ROLES[0].value, hasConsent: true }}
@@ -463,7 +468,7 @@ export function OrgUser() {
         />
       )}
 
-      {modal?.mode === 'edit' && editingUser && (
+      {isPlatformAdmin && modal?.mode === 'edit' && editingUser && (
         <UserModal
           mode="edit"
           initial={{ role: editingUser.role, active: editingUser.active, hasConsent: editingUser.hasConsent }}
@@ -472,7 +477,7 @@ export function OrgUser() {
         />
       )}
 
-      {deleteTarget && (
+      {isPlatformAdmin && deleteTarget && (
         <div
           role="presentation"
           onMouseDown={(e) => { if (e.target === e.currentTarget && !deleting) setDeleteTarget(null); }}

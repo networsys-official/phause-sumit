@@ -9,8 +9,8 @@
  *   DELETE /api/admin/users/:id          — permanently delete user (204)
  */
 
-import { API_BASE_URL, ApiError } from '../client';
-import { getAdminToken, useAuthStore } from '../../stores/auth.store';
+import { API_BASE_URL, ApiError, apiClient } from '../client';
+import { getAdminToken, getAppToken, useAuthStore } from '../../stores/auth.store';
 import type { OrgUserRecord } from '../../pages/organisations/OrgUser';
 
 const BASE = API_BASE_URL;
@@ -81,6 +81,13 @@ export async function listAllOrgUsers(): Promise<OrgUserRecord[]> {
   return raw
     .map((r) => adapt(r as Record<string, unknown>))
     .filter((u) => u.active);
+}
+
+/** Fetch users in the signed-in user's own organization with the org-user permission. */
+export async function listTenantOrgUsers(): Promise<OrgUserRecord[]> {
+  const raw = await apiClient.get<unknown[]>('/api/auth/organization-users', getAppToken);
+  if (!Array.isArray(raw)) throw new Error('The organization users API returned an invalid response.');
+  return raw.map((value) => adapt(value as Record<string, unknown>));
 }
 
 export async function listOrgUsers(): Promise<OrgUserRecord[]> {

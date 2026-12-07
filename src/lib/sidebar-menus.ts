@@ -18,13 +18,14 @@ export const MENU_PERMISSIONS = {
   reports: 'report:read',
   training: 'training:read',
   billing: 'subscription:read',
+  orgUsers: 'org-user',
 } as const;
 
 /** Sidebar entries and their route-level permission keys share one source. */
 export const SIDEBAR_MENU_ITEMS: SidebarMenuItem[] = [
   { section: '', slug: 'dashboard', to: '/dashboard', label: 'Dashboard', icon: 'layout-dashboard' },
   { section: 'Organisations', slug: 'organisations/org', to: '/organisations/org', label: 'Org', icon: 'building', permission: MENU_PERMISSIONS.organizations },
-  { section: '', slug: 'organisations/org-user', to: '/organisations/org-user', label: 'Org User', icon: 'user', adminOnly: true },
+  { section: '', slug: 'organisations/org-user', to: '/organisations/org-user', label: 'Org User', icon: 'user', permission: MENU_PERMISSIONS.orgUsers },
   { section: 'Employees', slug: 'employees', to: '/employees', label: 'Employees', icon: 'users-group', permission: MENU_PERMISSIONS.employees },
   { section: 'Templates', slug: 'templates', to: '/templates', label: 'Templates', icon: 'article', permission: MENU_PERMISSIONS.templates },
   { section: 'Campaigns', slug: 'api/campaigns', to: '/api/campaigns', label: 'Campaigns', icon: 'article', permission: MENU_PERMISSIONS.campaigns, alsoActive: ['api/campaigns/new'] },

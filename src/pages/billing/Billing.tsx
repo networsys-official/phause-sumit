@@ -11,7 +11,6 @@ import { PageHead } from '../../components/shell/PageHead';
 import {
   listBillingPlans,
   listAdminBillingPlans,
-  listPaymentGateways,
   createBillingPlan,
   cancelSubscription,
   type BillingPlan,
@@ -568,11 +567,12 @@ export function Billing() {
 
   useEffect(() => {
     let alive = true;
+    const plansRequest = canEditPlans ? listAdminBillingPlans() : listBillingPlans();
     const subscriptionRequest = canEditPlans
       ? Promise.resolve(null)
       : apiClient.get<CurrentSubscriptionApiResponse>('/api/subscriptions/current', getAppToken);
     Promise.allSettled([
-      listBillingPlans(),
+      plansRequest,
       subscriptionRequest,
     ])
       .then(([plansResult, subscriptionResult]) => {
@@ -594,7 +594,7 @@ export function Billing() {
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPlatformAdmin]);
+  }, [canEditPlans]);
 
   function showToast(message: string) {
     setToast(message);
@@ -611,99 +611,6 @@ export function Billing() {
     setPlans((current) => current.map((item) => item.id === plan.id ? plan : item));
     setEditingPlan(null);
     showToast(`Plan "${plan.name}" updated successfully.`);
-  }
-
-  async function handlePlanActivation(plan: BillingPlan) {
-    try {
-      onPlanUpdated(await updateBillingPlan(plan.id, {
-        name: plan.name,
-        description: plan.description,
-        priceMonthly: plan.priceMonthly,
-        priceCurrency: plan.priceCurrency,
-        features: plan.features,
-        maxEmployees: plan.maxEmployees,
-        maxCampaigns: plan.maxCampaigns,
-        maxCampaignsPerDay: plan.maxCampaignsPerDay,
-        apiQuotaMonthly: plan.apiQuotaMonthly,
-      }, true));
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Unable to activate this plan.');
-    }
-  }
-
-  if (isPlatformAdmin) {
-    return (
-      <>
-        {showCreate && <CreatePlanModal onClose={() => setShowCreate(false)} onSave={onPlanCreated} />}
-        {editingPlan && <CreatePlanModal plan={editingPlan} onClose={() => setEditingPlan(null)} onSave={onPlanUpdated} />}
-        {toast && (
-          <div role="status" aria-live="polite" style={{ position:'fixed', bottom:'var(--ax-space-6)', right:'var(--ax-space-6)', zIndex:2000, background:'var(--ax-surface-raised)', border:'1px solid var(--ax-border)', borderRadius:'var(--ax-radius-lg)', padding:'var(--ax-space-3) var(--ax-space-5)', boxShadow:'var(--ax-shadow-lg)', fontSize:'var(--ax-text-sm)', color:'var(--ax-text-strong)' }}>
-            {toast}
-          </div>
-        )}
-        <PageHead
-          title="Subscription plans"
-          subtitle="Create and review plans offered to organizations. Platform admins do not need an organization subscription."
-          actions={
-            <button type="button" className="ax-btn ax-btn--primary" onClick={() => setShowCreate(true)}>
-              {IC_PLUS}<span className="ax-btn__label">Create plan</span>
-            </button>
-          }
-        />
-        {loadError && <div role="alert" className="ax-alert ax-alert--danger"><p className="ax-alert__message">{loadError}</p></div>}
-        {loading ? (
-          <div className="ax-skeleton" style={{ width:'100%', height:160, borderRadius:'var(--ax-radius-xl)' }} />
-        ) : plans.length === 0 ? (
-          <div className="ax-card"><div className="ax-card__body">
-            No plans have been created yet. Create a plan to make it available in the organization billing page.
-          </div></div>
-        ) : (
-          <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(280px,1fr))', gap:'var(--ax-space-5)', paddingTop:'var(--ax-space-3)' }}>
-            {plans.map((plan) => (
-              <article className="ax-card" key={plan.id}>
-                <div className="ax-card__body" style={{ display:'grid', gap:'var(--ax-space-3)' }}>
-                  <div>
-                    <h2 className="ax-card__title">{plan.name}</h2>
-                    {plan.description && <p className="ax-card__subtitle">{plan.description}</p>}
-                    {!plan.isActive && <span className="ax-badge ax-badge--neutral">Inactive</span>}
-                  </div>
-                  <strong style={{ fontSize:'var(--ax-text-2xl)' }}>
-                    {new Intl.NumberFormat(undefined, { style:'currency', currency:plan.priceCurrency }).format(plan.priceMonthly)}
-                    <span style={{ fontSize:'var(--ax-text-sm)', fontWeight:400 }}> / month</span>
-                  </strong>
-                  <div style={{ fontSize:'var(--ax-text-sm)', color:'var(--ax-text-muted)' }}>
-                    {plan.maxEmployees == null ? 'Unlimited seats' : `${plan.maxEmployees} seats`}
-                    {' · '}
-                    {plan.maxCampaigns == null ? 'Unlimited campaigns' : `${plan.maxCampaigns} campaigns`}
-                    {' · '}
-                    {plan.maxCampaignsPerDay == null ? 'Unlimited per day' : `${plan.maxCampaignsPerDay}/day`}
-                    {' · '}
-                    {plan.apiQuotaMonthly == null ? 'Unlimited API' : `${plan.apiQuotaMonthly} API calls/month`}
-                  </div>
-                  <ul style={{ margin:0, paddingLeft:'var(--ax-space-5)', fontSize:'var(--ax-text-sm)' }}>
-                    {plan.features.map((feature) => <li key={feature}>{feature}</li>)}
-                  </ul>
-                  <div className="ax-cluster">
-                    <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => setEditingPlan(plan)}>
-                      Edit
-                    </button>
-                    {plan.isActive ? (
-                                      <button type="button" className="ax-btn ax-btn--danger ax-btn--ghost ax-btn--sm" onClick={() => void handlePlanDeactivation(plan)}>
-                                        Delete plan
-                      </button>
-                    ) : (
-                      <button type="button" className="ax-btn ax-btn--primary ax-btn--sm" onClick={() => void handlePlanActivation(plan)}>
-                        Activate
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </>
-    );
   }
 
   async function handleCheckout(plan: BillingPlan, provider: PaymentProvider) {

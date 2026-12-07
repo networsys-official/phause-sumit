@@ -588,7 +588,7 @@ export function App() {
             <Route path="dashboard" element={wrap(PhauseDashboard)} />
             <Route path="organisations/org" element={guardedWrap(OrganisationsOrg, MENU_PERMISSIONS.organizations)} />
             <Route path="organisations/org/:organisationId" element={guardedWrap(OrganisationsOrgDetail, MENU_PERMISSIONS.organizations)} />
-            <Route path="organisations/org-user" element={adminOnlyWrap(OrganisationsOrgUser)} />
+            <Route path="organisations/org-user" element={guardedWrap(OrganisationsOrgUser, MENU_PERMISSIONS.orgUsers)} />
             <Route path="employees" element={guardedWrap(Employees, MENU_PERMISSIONS.employees)} />
             <Route path="templates/*" element={guardedWrap(Templates, MENU_PERMISSIONS.templates)} />
             <Route path="api/campaigns" element={guardedWrap(CampaignList, MENU_PERMISSIONS.campaigns)} />
