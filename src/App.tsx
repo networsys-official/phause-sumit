@@ -118,6 +118,7 @@ const Reports = lazy(() => import('./pages/reports/Reports'));
 const Training = lazy(() => import('./pages/training/Training'));
 const Billing  = lazy(() => import('./pages/billing/Billing'));
 const UserProfile = lazy(() => import('./pages/profile/UserProfile'));
+const SmtpConfiguration = lazy(() => import('./pages/organisations/SmtpConfiguration'));
 const BillingCheckout = lazy(() => import('./pages/billing/Checkout'));
 const RBACPage = lazy(() => import('./pages/rbac/RBAC'));
 const DocsIndex = lazy(() => import('./pages/docs/Index'));
@@ -486,6 +487,15 @@ function AdminOnlyGuard({ children }: { children: ReactElement }): ReactElement 
   return children;
 }
 
+function OrgAdminGuard({ children }: { children: ReactElement }): ReactElement {
+  const userRole = useAuthStore((s) => s.userRole);
+  const permissions = useAuthStore((s) => s.permissions);
+  if (userRole !== 'org_user' || !permissions.includes('organization:manage')) {
+    return wrap(standalone['error/403'] as PageComponent);
+  }
+  return children;
+}
+
 function guardedWrap(C: PageComponent, permission: string): ReactElement {
   return (
     <PermGuard permission={permission}>
@@ -589,6 +599,10 @@ export function App() {
             <Route path="training" element={guardedWrap(Training, 'training:read')} />
             <Route path="billing" element={guardedWrap(Billing, 'subscription:read')} />
             <Route path="billing/checkout" element={guardedWrap(BillingCheckout, 'subscription:manage')} />
+            <Route
+              path="smtp-configuration"
+              element={<OrgAdminGuard>{wrap(SmtpConfiguration)}</OrgAdminGuard>}
+            />
             <Route path="profile" element={wrap(UserProfile)} />
             <Route path="rbac" element={guardedWrap(RBACPage, 'role:create')} />
             <Route path="dashboards/sales" element={<Navigate to="/dashboards/stocks" replace />} />

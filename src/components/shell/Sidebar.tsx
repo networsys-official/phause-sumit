@@ -26,6 +26,8 @@ interface NavItem {
   children?: Array<{ slug: string; to: string; label: string }>;
   /** Permission key required. undefined = always visible (admin + org user). */
   permission?: string;
+  /** Org-admin-only — requires organization management permission and no platform admin session. */
+  orgAdminOnly?: boolean;
   /** Extra slugs that also mark this item active */
   alsoActive?: string[];
   /** Admin-only — never shown to org users regardless of permissions */
@@ -65,6 +67,9 @@ const NAV_ITEMS: NavItem[] = [
 
   // ── Billing ─────────────────────────────────────────────────────────────────
   { section: 'Billing',        slug: 'billing',                to: '/billing',                label: 'Billing & Plans',       icon: 'credit-card',    permission: 'subscription:read' },
+
+  // ── Organization settings ───────────────────────────────────────────────────
+  { section: 'Settings',       slug: 'smtp-configuration',      to: '/smtp-configuration',    label: 'SMTP Configuration',    icon: 'mail',           orgAdminOnly: true },
 
   // ── Access Control (admin-only) ──────────────────────────────────────────────
   { section: 'Access Control', slug: 'rbac',                   to: '/rbac',                   label: 'Roles & Permissions',   icon: 'shield-lock',    adminOnly: true },
@@ -109,6 +114,9 @@ export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
 
   /** Decide whether an item should be shown */
   function canSee(item: NavItem): boolean {
+    if (item.orgAdminOnly) {
+      return !isAdmin && permissions.includes('organization:manage');
+    }
     if (item.adminOnly) return isAdmin;
     if (!item.permission) return true;       // always visible
     if (isAdmin) return true;                // admin sees everything
@@ -271,7 +279,7 @@ export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
         )}
 
         {/* All other items (skip dashboard — index 0) */}
-        {rendered.slice(1)}
+        {visibleItems[0] === NAV_ITEMS[0] ? rendered.slice(1) : rendered}
 
         {/* No access message for org users with no permissions */}
         {!isAdmin && visibleItems.length <= 1 && (
