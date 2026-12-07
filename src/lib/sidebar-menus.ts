@@ -97,6 +97,17 @@ export const ROLE_ASSIGNABLE_SIDEBAR_MENUS = SIDEBAR_MENU_ITEMS.filter(
     Boolean(item.permission) && !item.adminOnly && !item.orgAdminOnly,
 );
 
+export function hasSidebarMenuPermission(
+  permission: string | undefined,
+  permissions: string[],
+): boolean {
+  if (!permission) return true;
+  return permissions.includes(permission) || (
+    permission === MENU_PERMISSIONS.orgUsers &&
+    permissions.includes(`${MENU_PERMISSIONS.orgUsers}:create`)
+  );
+}
+
 export interface SidebarMenuPermissionOption {
   permission: string;
   labels: string[];

@@ -23,7 +23,7 @@ import { AppLayout } from './components/shell/AppLayout';
 import { CustomizerProvider } from './context/CustomizerContext';
 import { DocumentTitle } from './hooks/useDocumentTitle';
 import { useAuthStore } from './stores/auth.store';
-import { MENU_PERMISSIONS } from './lib/sidebar-menus';
+import { hasSidebarMenuPermission, MENU_PERMISSIONS } from './lib/sidebar-menus';
 import { toast, Toaster } from 'sonner';
 import { getToastMessage } from './hooks/useToastFeedback';
 
@@ -469,7 +469,7 @@ function ProtectedRoute({ children }: { children: ReactElement }): ReactElement 
 function PermGuard({ permission, children }: { permission: string; children: ReactElement }): ReactElement {
   const userRole    = useAuthStore((s) => s.userRole);
   const permissions = useAuthStore((s) => s.permissions);
-  if (userRole === 'org_user' && !permissions.includes(permission)) {
+  if (userRole === 'org_user' && !hasSidebarMenuPermission(permission, permissions)) {
     return wrap(standalone['error/403'] as PageComponent);
   }
   return children;

@@ -12,7 +12,12 @@ import { Icon } from '../ui/Icon';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useAuthStore, getAppToken } from '../../stores/auth.store';
 import { apiClient } from '../../api/client';
-import { SIDEBAR_MENU_ITEMS, type ManagedSidebarMenu, type SidebarMenuItem } from '../../lib/sidebar-menus';
+import {
+  hasSidebarMenuPermission,
+  SIDEBAR_MENU_ITEMS,
+  type ManagedSidebarMenu,
+  type SidebarMenuItem,
+} from '../../lib/sidebar-menus';
 import { listAvailableSidebarMenus } from '../../api/sidebar-menus.api';
 
 import LogoIcon from '../../image/logo.png';
@@ -125,9 +130,9 @@ export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
       return !isAdmin && permissions.includes('organization:manage');
     }
     if (item.adminOnly) return isAdmin;
-    if (!item.permission) return true;       // always visible
+    if (!item.permission) return true;
     if (isAdmin) return true;                // admin sees everything
-    return permissions.includes(item.permission);
+    return hasSidebarMenuPermission(item.permission, permissions);
   }
 
   // Derive which sections to render (only sections that have ≥1 visible item)

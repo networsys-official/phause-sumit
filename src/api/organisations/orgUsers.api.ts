@@ -1,7 +1,8 @@
 /*
  * Phause — Org Users API (Steps 2.1–2.4 from Postman).
  *
- * Super-admin routes use adminToken + x-tenant-id header.
+ * Super-admin routes use adminToken + x-tenant-id header. Org-user creation
+ * uses the authenticated tenant endpoint and requires org-user:create.
  * Endpoints (all under /api/admin/):
  *   GET    /api/admin/users              (x-tenant-id: orgId)
  *   POST   /api/admin/users              — create user
@@ -101,11 +102,17 @@ export async function listOrgUsers(): Promise<OrgUserRecord[]> {
 export async function createOrgUser(values: {
   email: string; password: string; role: string; hasConsent: boolean;
 }): Promise<OrgUserRecord> {
-  const orgId = useAuthStore.getState().orgId;
+  const { orgId, userRole } = useAuthStore.getState();
   if (!orgId) throw new Error('Select an organization before creating a user.');
-  const raw = await adminFetch<Record<string, unknown>>('POST', '/api/admin/users', {
-    orgId, ...values,
-  });
+  const raw = userRole === 'admin'
+    ? await adminFetch<Record<string, unknown>>('POST', '/api/admin/users', {
+      orgId, ...values,
+    })
+    : await apiClient.post<Record<string, unknown>>(
+      '/api/auth/users',
+      getAppToken,
+      values,
+    );
   // response wraps user under .user
   const user = (raw.user ?? raw) as Record<string, unknown>;
   return adapt({ ...user, orgId });

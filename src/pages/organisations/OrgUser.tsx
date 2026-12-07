@@ -70,7 +70,7 @@ interface EditFormState {
 }
 
 type UserModalProps =
-  | { mode: 'create'; initial: CreateFormState; onCancel: () => void; onSubmit: (values: CreateFormState) => Promise<void> | void }
+  | { mode: 'create'; initial: CreateFormState; allowRoleSelection?: boolean; onCancel: () => void; onSubmit: (values: CreateFormState) => Promise<void> | void }
   | { mode: 'edit'; initial: EditFormState; onCancel: () => void; onSubmit: (values: EditFormState) => Promise<void> | void };
 
 function UserModal(props: UserModalProps) {
@@ -180,14 +180,20 @@ function UserModal(props: UserModalProps) {
               </>
             )}
 
-            <div className="ax-field">
-              <label className="ax-field__label" htmlFor="um-role">Role</label>
-              <select id="um-role" className="ax-select" value={role} onChange={(e) => setRole(e.target.value)}>
-                {ROLES.map((r) => (
-                  <option key={r.value} value={r.value}>{r.label}</option>
-                ))}
-              </select>
-            </div>
+            {(mode === 'edit' || props.allowRoleSelection) ? (
+              <div className="ax-field">
+                <label className="ax-field__label" htmlFor="um-role">Role</label>
+                <select id="um-role" className="ax-select" value={role} onChange={(e) => setRole(e.target.value)}>
+                  {ROLES.map((r) => (
+                    <option key={r.value} value={r.value}>{r.label}</option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <p style={{ margin: 0, color: 'var(--ax-text-muted)', fontSize: 'var(--ax-text-xs)' }}>
+                New users will be created with the Viewer role. Role assignment requires additional permission.
+              </p>
+            )}
 
             {mode === 'edit' && (
               <div className="ax-field">
@@ -236,8 +242,11 @@ function UserModal(props: UserModalProps) {
 export function OrgUser() {
   const orgId = useAuthStore((state) => state.orgId);
   const userRole = useAuthStore((state) => state.userRole);
+  const permissions = useAuthStore((state) => state.permissions);
   const setOrgId = useAuthStore((state) => state.setOrgId);
   const isPlatformAdmin = userRole === 'admin';
+  const canCreateOrgUser = isPlatformAdmin || permissions.includes('org-user:create');
+  const canReadOrgUsers = isPlatformAdmin || permissions.includes('org-user');
   const [organizations, setOrganizations] = useState<Array<{ id: string; name: string; region: string }>>([]);
   // allUsers holds the full unfiltered list fetched once on mount
   const [allUsers, setAllUsers] = useState<OrgUserRecord[]>([]);
@@ -258,12 +267,17 @@ export function OrgUser() {
       });
     }
 
+    if (!canReadOrgUsers) {
+      setAllUsers([]);
+      return;
+    }
+
     const request = isPlatformAdmin ? listAllOrgUsers() : listTenantOrgUsers();
     request.then(setAllUsers).catch((err: unknown) => {
       setLoadError(handleApiError(err, 'Unable to load organization users.'));
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPlatformAdmin]);
+  }, [isPlatformAdmin, canReadOrgUsers]);
 
   // Derive the displayed list: either all users or filtered by selected org
   const users = filterOrgId
@@ -295,7 +309,7 @@ export function OrgUser() {
     }
     try {
       const created = await createOrgUser(values);
-      setAllUsers((prev) => [created, ...prev]);
+      if (canReadOrgUsers) setAllUsers((prev) => [created, ...prev]);
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : 'Unable to create organization user.');
       return;
@@ -338,8 +352,12 @@ export function OrgUser() {
     <>
       <PageHead
         title="Organisation Users"
-        subtitle={isPlatformAdmin ? 'Manage users across your organizations.' : 'Users in your organization.'}
-        actions={isPlatformAdmin ? (
+        subtitle={isPlatformAdmin
+          ? 'Manage users across your organizations.'
+          : canReadOrgUsers
+            ? 'Users in your organization.'
+            : 'Create users in your organization.'}
+        actions={canCreateOrgUser ? (
           <button type="button" className="ax-btn ax-btn--primary" onClick={() => setModal({ mode: 'create' })}>
             {ICON_PLUS}<span className="ax-btn__label">Create User</span>
           </button>
@@ -380,6 +398,8 @@ export function OrgUser() {
             </div>
           </div>
 
+          {canReadOrgUsers ? (
+            <>
           <div className="ax-table-wrap">
             <table className="ax-table ax-table--hover">
               <thead className="ax-table__head">
@@ -456,13 +476,20 @@ export function OrgUser() {
               </button>
             </div>
           </div>
+            </>
+          ) : (
+            <div className="ax-card__body" role="note" style={{ color: 'var(--ax-text-muted)' }}>
+              You can create users, but need the <code>org-user</code> permission to view the existing user list.
+            </div>
+          )}
         </section>
       </div>
 
-      {isPlatformAdmin && modal?.mode === 'create' && (
+      {canCreateOrgUser && modal?.mode === 'create' && (
         <UserModal
           mode="create"
-          initial={{ email: '', password: '', role: ROLES[0].value, hasConsent: true }}
+          initial={{ email: '', password: '', role: isPlatformAdmin ? ROLES[0].value : 'viewer', hasConsent: true }}
+          allowRoleSelection={isPlatformAdmin}
           onCancel={() => setModal(null)}
           onSubmit={createUser}
         />
