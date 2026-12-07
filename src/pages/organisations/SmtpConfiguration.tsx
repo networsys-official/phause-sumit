@@ -4,7 +4,6 @@ import { useApiErrorHandler } from '../../hooks/useApiErrorHandler';
 import {
   organizationSmtpApi,
   type OrganizationSmtpConfiguration,
-  type OrganizationSmtpDomainChallenge,
   type UpdateOrganizationSmtpInput,
 } from '../../api/organisations/smtp.api';
 import { useAuthStore } from '../../stores/auth.store';
@@ -46,12 +45,6 @@ export function SmtpConfiguration() {
   const [form, setForm] = useState<SmtpForm>(EMPTY_FORM);
   const [configuration, setConfiguration] =
     useState<OrganizationSmtpConfiguration | null>(null);
-  const [verifiedDomains, setVerifiedDomains] = useState<string[]>([]);
-  const [domainInput, setDomainInput] = useState('');
-  const [challenge, setChallenge] =
-    useState<OrganizationSmtpDomainChallenge | null>(null);
-  const [verifyingDomain, setVerifyingDomain] = useState(false);
-  const [checkingDomain, setCheckingDomain] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -70,15 +63,11 @@ export function SmtpConfiguration() {
     }
 
     setLoading(true);
-    Promise.all([
-      organizationSmtpApi.get(organizationId),
-      organizationSmtpApi.getVerifiedDomains(organizationId),
-    ])
-      .then(([result, domainResult]) => {
+    organizationSmtpApi.get(organizationId)
+      .then((result) => {
         if (!active) return;
         setConfiguration(result);
         setForm(formFromConfiguration(result));
-        setVerifiedDomains(domainResult.verifiedDomains);
       })
       .catch((cause: unknown) => {
         if (active) setError(handleApiError(cause, 'Unable to load SMTP settings.'));
@@ -142,51 +131,6 @@ export function SmtpConfiguration() {
     }
   }
 
-  async function createDomainChallenge(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!organizationId) return;
-
-    setVerifyingDomain(true);
-    setError('');
-    setNotice('');
-    try {
-      const result = await organizationSmtpApi.startDomainVerification(
-        organizationId,
-        domainInput.trim(),
-      );
-      setChallenge(result);
-      setDomainInput(result.domain);
-      setNotice(`Add the TXT record below to verify ${result.domain}.`);
-    } catch (cause) {
-      setError(handleApiError(cause, 'Unable to create the DNS verification record.'));
-    } finally {
-      setVerifyingDomain(false);
-    }
-  }
-
-  async function confirmDomainVerification() {
-    if (!organizationId || !challenge) return;
-
-    setCheckingDomain(true);
-    setError('');
-    setNotice('');
-    try {
-      const result = await organizationSmtpApi.verifyDomain(
-        organizationId,
-        challenge.domain,
-      );
-      setVerifiedDomains(result.verifiedDomains);
-      setChallenge(null);
-      const updatedConfiguration = await organizationSmtpApi.get(organizationId);
-      setConfiguration(updatedConfiguration);
-      setNotice(`${result.domain} is verified and can now be used as an SMTP sender domain.`);
-    } catch (cause) {
-      setError(handleApiError(cause, 'Domain verification failed. Check the TXT record and try again.'));
-    } finally {
-      setCheckingDomain(false);
-    }
-  }
-
   return (
     <>
       <PageHead
@@ -231,91 +175,11 @@ export function SmtpConfiguration() {
             <div className="ax-alert__content">
               <p className="ax-alert__message">
                 Your SMTP password is encrypted and never shown after saving.
-                Sender email must use a domain verified here with a DNS TXT record.
+                Campaign and test emails use the SMTP server configured below.
                 Test email is sent only to your signed-in admin email.
               </p>
             </div>
           </div>
-
-          <section aria-labelledby="smtp-domain-verification-title">
-            <div className="ax-card__titles" style={{ marginBottom: 'var(--ax-space-3)' }}>
-              <h3 className="ax-card__title" id="smtp-domain-verification-title">
-                Verify sender domain ownership
-              </h3>
-              <p className="ax-card__subtitle">
-                Add a DNS TXT record to prove your organization controls the domain.
-                Domains entered before DNS verification are not considered verified.
-              </p>
-            </div>
-
-            {verifiedDomains.length > 0 ? (
-              <div className="ax-cluster" aria-label="DNS-verified domains" style={{ gap: 'var(--ax-space-2)', flexWrap: 'wrap', marginBottom: 'var(--ax-space-3)' }}>
-                {verifiedDomains.map((domain) => (
-                  <span key={domain} className="ax-badge ax-badge--success ax-badge--pill">
-                    {domain}
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <p className="ax-card__subtitle" style={{ marginBottom: 'var(--ax-space-3)' }}>
-                No DNS-verified sender domains yet.
-              </p>
-            )}
-
-            <form onSubmit={createDomainChallenge}>
-              <div className="ax-cluster" style={{ alignItems: 'flex-end', gap: 'var(--ax-space-3)' }}>
-                <label className="ax-field" style={{ flex: '1 1 260px' }}>
-                  <span className="ax-field__label">Domain to verify</span>
-                  <input
-                    className="ax-input"
-                    type="text"
-                    autoComplete="url"
-                    placeholder="example.com"
-                    value={domainInput}
-                    onChange={(event) => setDomainInput(event.target.value)}
-                    required
-                    disabled={loading || verifyingDomain || checkingDomain}
-                  />
-                </label>
-                <button
-                  type="submit"
-                  className="ax-btn ax-btn--secondary"
-                  disabled={loading || verifyingDomain || checkingDomain}
-                >
-                  {verifyingDomain ? 'Generating…' : 'Generate TXT record'}
-                </button>
-              </div>
-            </form>
-
-            {challenge && (
-              <div className="ax-alert ax-alert--info" style={{ marginTop: 'var(--ax-space-4)' }}>
-                <div className="ax-alert__content" style={{ width: '100%' }}>
-                  <p className="ax-alert__message">
-                    Create this TXT record in your domain DNS settings. Keep the value
-                    exact; DNS propagation may take a few minutes.
-                  </p>
-                  <dl style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: 'var(--ax-space-2) var(--ax-space-4)', margin: 'var(--ax-space-3) 0' }}>
-                    <dt>Record type</dt>
-                    <dd style={{ margin: 0 }}>{challenge.recordType}</dd>
-                    <dt>Host / name</dt>
-                    <dd style={{ margin: 0, overflowWrap: 'anywhere' }}><code>{challenge.recordName}</code></dd>
-                    <dt>Value</dt>
-                    <dd style={{ margin: 0, overflowWrap: 'anywhere' }}><code>{challenge.recordValue}</code></dd>
-                    <dt>Expires</dt>
-                    <dd style={{ margin: 0 }}>{new Date(challenge.expiresAt).toLocaleString()}</dd>
-                  </dl>
-                  <button
-                    type="button"
-                    className="ax-btn ax-btn--primary"
-                    onClick={confirmDomainVerification}
-                    disabled={checkingDomain || verifyingDomain}
-                  >
-                    {checkingDomain ? 'Checking DNS…' : 'Verify TXT record'}
-                  </button>
-                </div>
-              </div>
-            )}
-          </section>
 
           <form onSubmit={saveConfiguration}>
             <div
@@ -428,7 +292,7 @@ export function SmtpConfiguration() {
                 type="button"
                 className="ax-btn"
                 onClick={testConnection}
-                disabled={loading || saving || testing || !configuration?.configured || !configuration.fromDomainVerified}
+                disabled={loading || saving || testing || !configuration?.configured}
               >
                 <span className="ax-btn__label">
                   {testing ? 'Testing…' : 'Send test email'}

@@ -1,12 +1,12 @@
 /*
  * Phause — Org Users API (Steps 2.1–2.4 from Postman).
  *
- * Super-admin routes use adminToken + x-tenant-id header. Org-user creation
- * uses the authenticated tenant endpoint and requires org-user:create.
+ * Super-admin routes use adminToken + x-tenant-id header. Tenant create/update
+ * requests use authenticated endpoints and require the matching permissions.
  * Endpoints (all under /api/admin/):
  *   GET    /api/admin/users              (x-tenant-id: orgId)
  *   POST   /api/admin/users              — create user
- *   PATCH  /api/admin/users/:id          — update role/active/consent
+ *   PATCH  /api/admin/users/:id          — update user
  *   DELETE /api/admin/users/:id          — permanently delete user (204)
  */
 
@@ -119,11 +119,18 @@ export async function createOrgUser(values: {
 }
 
 export async function updateOrgUser(userId: string, values: {
-  role: string; active: boolean; hasConsent: boolean;
+  role?: string; active: boolean; hasConsent: boolean;
 }): Promise<OrgUserRecord> {
-  const raw = await adminFetch<Record<string, unknown>>(
-    'PATCH', `/api/admin/users/${encodeURIComponent(userId)}`, values,
-  );
+  const { userRole } = useAuthStore.getState();
+  const raw = userRole === 'admin'
+    ? await adminFetch<Record<string, unknown>>(
+      'PATCH', `/api/admin/users/${encodeURIComponent(userId)}`, values,
+    )
+    : await apiClient.patch<Record<string, unknown>>(
+      `/api/auth/users/${encodeURIComponent(userId)}`,
+      getAppToken,
+      values,
+    );
   return adapt(raw.user ? (raw.user as Record<string, unknown>) : raw);
 }
 

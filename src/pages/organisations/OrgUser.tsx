@@ -64,14 +64,14 @@ interface CreateFormState {
 }
 
 interface EditFormState {
-  role: string;
+  role?: string;
   active: boolean;
   hasConsent: boolean;
 }
 
 type UserModalProps =
   | { mode: 'create'; initial: CreateFormState; allowRoleSelection?: boolean; onCancel: () => void; onSubmit: (values: CreateFormState) => Promise<void> | void }
-  | { mode: 'edit'; initial: EditFormState; onCancel: () => void; onSubmit: (values: EditFormState) => Promise<void> | void };
+  | { mode: 'edit'; initial: EditFormState; canAssignRole: boolean; onCancel: () => void; onSubmit: (values: EditFormState) => Promise<void> | void };
 
 function UserModal(props: UserModalProps) {
   const { mode, onCancel } = props;
@@ -81,7 +81,7 @@ function UserModal(props: UserModalProps) {
   const [password, setPassword] = useState('');
 
   // Shared / edit-mode fields.
-  const [role, setRole] = useState(props.initial.role);
+  const [role, setRole] = useState(props.initial.role ?? 'viewer');
   const [hasConsent, setHasConsent] = useState(props.initial.hasConsent);
   const [active, setActive] = useState(props.mode === 'edit' ? props.initial.active : true);
 
@@ -98,7 +98,11 @@ function UserModal(props: UserModalProps) {
       if (props.mode === 'create') {
         await props.onSubmit({ email: email.trim(), password, role, hasConsent });
       } else {
-        await props.onSubmit({ role, active, hasConsent });
+        await props.onSubmit({
+          ...(props.canAssignRole ? { role } : {}),
+          active,
+          hasConsent,
+        });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
@@ -180,7 +184,7 @@ function UserModal(props: UserModalProps) {
               </>
             )}
 
-            {(mode === 'edit' || props.allowRoleSelection) ? (
+            {(mode === 'edit' && props.canAssignRole) || (mode === 'create' && props.allowRoleSelection) ? (
               <div className="ax-field">
                 <label className="ax-field__label" htmlFor="um-role">Role</label>
                 <select id="um-role" className="ax-select" value={role} onChange={(e) => setRole(e.target.value)}>
@@ -247,6 +251,10 @@ export function OrgUser() {
   const isPlatformAdmin = userRole === 'admin';
   const canCreateOrgUser = isPlatformAdmin || permissions.includes('org-user:create');
   const canReadOrgUsers = isPlatformAdmin || permissions.includes('org-user');
+  const canAssignUserRoles = isPlatformAdmin || (
+    userRole === 'org_admin' && permissions.includes('role:assign')
+  );
+  const canUpdateOrgUsers = isPlatformAdmin || permissions.includes('org-user:update') || canAssignUserRoles;
   const [organizations, setOrganizations] = useState<Array<{ id: string; name: string; region: string }>>([]);
   // allUsers holds the full unfiltered list fetched once on mount
   const [allUsers, setAllUsers] = useState<OrgUserRecord[]>([]);
@@ -409,7 +417,7 @@ export function OrgUser() {
                   <th className="ax-table__th" scope="col">Email</th>
                   <th className="ax-table__th" scope="col">Role</th>
                   <th className="ax-table__th" scope="col">Consent</th>
-                  {isPlatformAdmin && <th className="ax-table__th ax-table__th--num" scope="col">Actions</th>}
+                  {(isPlatformAdmin || canUpdateOrgUsers) && <th className="ax-table__th ax-table__th--num" scope="col">Actions</th>}
                 </tr>
               </thead>
               <tbody>
@@ -426,32 +434,36 @@ export function OrgUser() {
                         <span className="ax-badge__dot" />{u.hasConsent ? 'True' : 'False'}
                       </span>
                     </td>
-                    {isPlatformAdmin && <td className="ax-table__td ax-table__td--num">
+                    {(isPlatformAdmin || canUpdateOrgUsers) && <td className="ax-table__td ax-table__td--num">
                       <div className="ax-cluster" style={{ justifyContent: 'flex-end', gap: 'var(--ax-space-4)' }}>
-                        <button
-                          type="button"
-                          className="ax-btn ax-btn--ghost ax-btn--icon ax-btn--sm"
-                          aria-label={`Edit ${u.email}`}
-                          onClick={() => setModal({ mode: 'edit', userId: u.id })}
-                        >
-                          {ICON_EDIT}
-                        </button>
-                        <button
-                          type="button"
-                          className="ax-btn ax-btn--ghost ax-btn--icon ax-btn--sm"
-                          aria-label={`Delete ${u.email}`}
-                          onClick={() => setDeleteTarget(u)}
-                          style={{ color: 'var(--ax-danger)' }}
-                        >
-                          {ICON_DELETE}
-                        </button>
+                        {canUpdateOrgUsers && (
+                          <button
+                            type="button"
+                            className="ax-btn ax-btn--ghost ax-btn--icon ax-btn--sm"
+                            aria-label={`Edit ${u.email}`}
+                            onClick={() => setModal({ mode: 'edit', userId: u.id })}
+                          >
+                            {ICON_EDIT}
+                          </button>
+                        )}
+                        {isPlatformAdmin && (
+                          <button
+                            type="button"
+                            className="ax-btn ax-btn--ghost ax-btn--icon ax-btn--sm"
+                            aria-label={`Delete ${u.email}`}
+                            onClick={() => setDeleteTarget(u)}
+                            style={{ color: 'var(--ax-danger)' }}
+                          >
+                            {ICON_DELETE}
+                          </button>
+                        )}
                       </div>
                     </td>}
                   </tr>
                 ))}
                 {rows.length === 0 && (
                   <tr>
-                    <td className="ax-table__td" colSpan={isPlatformAdmin ? 5 : 3} style={{ textAlign: 'center', color: 'var(--ax-text-subtle)', padding: 'var(--ax-space-6)' }}>
+                    <td className="ax-table__td" colSpan={isPlatformAdmin ? 5 : canUpdateOrgUsers ? 4 : 3} style={{ textAlign: 'center', color: 'var(--ax-text-subtle)', padding: 'var(--ax-space-6)' }}>
                       {allUsers.length === 0 ? 'No users yet.' : 'No users match the selected organization.'}
                     </td>
                   </tr>
@@ -495,10 +507,11 @@ export function OrgUser() {
         />
       )}
 
-      {isPlatformAdmin && modal?.mode === 'edit' && editingUser && (
+      {canUpdateOrgUsers && modal?.mode === 'edit' && editingUser && (
         <UserModal
           mode="edit"
           initial={{ role: editingUser.role, active: editingUser.active, hasConsent: editingUser.hasConsent }}
+          canAssignRole={canAssignUserRoles}
           onCancel={() => setModal(null)}
           onSubmit={(values) => saveEdit(editingUser.id, values)}
         />
