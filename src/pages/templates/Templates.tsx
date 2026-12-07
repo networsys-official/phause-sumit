@@ -42,9 +42,6 @@ export interface PhishingTemplate {
   isGlobal: boolean;
 }
 
-<<<<<<< HEAD
-type TemplateFormValues = Omit<PhishingTemplate, "id" | "requiresUpgrade">;
-=======
 interface AuthMeResponse {
   subscription?: {
     plan?: {
@@ -58,7 +55,6 @@ interface AuthMeResponse {
 const UPGRADE_URL = "/billing";
 
 type TemplateFormValues = Omit<PhishingTemplate, "id">;
->>>>>>> 72e8b2f209ecde13878fb7ed1eef76c5c821dd71
 type ModalState =
   | "create"
   | "choose-create"
