@@ -12,68 +12,17 @@ import { Icon } from '../ui/Icon';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useAuthStore, getAppToken } from '../../stores/auth.store';
 import { apiClient } from '../../api/client';
+import { SIDEBAR_MENU_ITEMS, type SidebarMenuItem } from '../../lib/sidebar-menus';
 
 import LogoIcon from '../../image/logo.png';
 import LogoText from '../../image/logo-text.png';
 
 // ── Nav item definition ────────────────────────────────────────────────────────
-interface NavItem {
-  slug: string;           // route slug(s) to match for active state
-  to: string;             // href
-  label: string;
-  icon: string;
-  section: string;
+type NavItem = SidebarMenuItem & {
   children?: Array<{ slug: string; to: string; label: string }>;
-  /** Permission key required. undefined = always visible (admin + org user). */
-  permission?: string;
-  /** Org-admin-only — requires organization management permission and no platform admin session. */
-  orgAdminOnly?: boolean;
-  /** Extra slugs that also mark this item active */
-  alsoActive?: string[];
-  /** Admin-only — never shown to org users regardless of permissions */
-  adminOnly?: boolean;
-}
+};
 
-const NAV_ITEMS: NavItem[] = [
-  // ── Always visible ──────────────────────────────────────────────────────────
-  { section: '',               slug: 'dashboard',              to: '/dashboard',              label: 'Dashboard',             icon: 'layout-dashboard' },
-
-  // ── Organisations ───────────────────────────────────────────────────────────
-  { section: 'Organisations',  slug: 'organisations/org',      to: '/organisations/org',      label: 'Org',                   icon: 'building',       permission: 'organization:read' },
-  { section: '',               slug: 'organisations/org-user', to: '/organisations/org-user', label: 'Org User',              icon: 'user',           adminOnly: true },
-
-  // ── Employees ───────────────────────────────────────────────────────────────
-  { section: 'Employees',      slug: 'employees',              to: '/employees',              label: 'Employees',             icon: 'users-group',    permission: 'employee:read' },
-
-  // ── Templates ───────────────────────────────────────────────────────────────
-  { section: 'Templates',      slug: 'templates',              to: '/templates',              label: 'Templates',             icon: 'article',        permission: 'template:read', 
-    
-  //   children: [
-  //   { slug: 'templates/custom', to: '/templates/custom', label: 'Custom template' },
-  //   { slug: 'templates/library', to: '/templates/library', label: 'Template Library' },
-  // ] 
-
-},
-
-  // ── Campaigns ───────────────────────────────────────────────────────────────
-  { section: 'Campaigns',      slug: 'api/campaigns',          to: '/api/campaigns',          label: 'Campaigns',             icon: 'article',        permission: 'campaign:read',   alsoActive: ['api/campaigns/new'] },
-  { section: '',               slug: 'tracking-events',        to: '/tracking-events',        label: 'Tracking Events',       icon: 'activity',       permission: 'campaign:read' },
-
-  // ── Reports ─────────────────────────────────────────────────────────────────
-  { section: 'Reports',        slug: 'reports',                to: '/reports',                label: 'Reports & Risk Scores', icon: 'files',          permission: 'report:read' },
-
-  // ── Training ────────────────────────────────────────────────────────────────
-  // { section: 'Training',       slug: 'training',               to: '/training',               label: 'Training & Remediation',icon: 'school',         permission: 'training:read' },
-
-  // ── Billing ─────────────────────────────────────────────────────────────────
-  { section: 'Billing',        slug: 'billing',                to: '/billing',                label: 'Billing & Plans',       icon: 'credit-card',    permission: 'subscription:read' },
-
-  // ── Organization settings ───────────────────────────────────────────────────
-  { section: 'Settings',       slug: 'smtp-configuration',      to: '/smtp-configuration',    label: 'SMTP Configuration',    icon: 'mail',           orgAdminOnly: true },
-
-  // ── Access Control (admin-only) ──────────────────────────────────────────────
-  { section: 'Access Control', slug: 'rbac',                   to: '/rbac',                   label: 'Roles & Permissions',   icon: 'shield-lock',    adminOnly: true },
-];
+const NAV_ITEMS: NavItem[] = SIDEBAR_MENU_ITEMS;
 
 export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
   const location   = useLocation();
@@ -90,24 +39,48 @@ export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
   const userRole    = useAuthStore((s) => s.userRole);
   const permissions = useAuthStore((s) => s.permissions);
   const appToken    = useAuthStore((s) => s.appToken);
+  const [permissionRefreshFailed, setPermissionRefreshFailed] = useState(false);
 
   // Fetch fresh permissions from the server whenever the Sidebar mounts or
   // the appToken changes. This ensures roles assigned after login are visible
   // immediately without requiring a sign-out/sign-in cycle.
   useEffect(() => {
     if (userRole !== 'org_user' || !appToken) return;
-    apiClient
-      .get<{ permissions?: string[]; user?: { permissions?: string[] } }>(
-        '/api/auth/me',
-        getAppToken,
-      )
-      .then((me) => {
-        const fresh = me.permissions ?? me.user?.permissions ?? [];
-        if (fresh.length > 0) {
-          useAuthStore.getState().setPermissions(fresh);
-        }
-      })
-      .catch(() => { /* silently keep stored permissions if endpoint fails */ });
+    let active = true;
+    const refreshPermissions = () => {
+      if (document.visibilityState === 'hidden') return;
+      void apiClient
+        .get<{ permissions?: string[]; user?: { permissions?: string[] } }>(
+          '/api/auth/me',
+          getAppToken,
+        )
+        .then((me) => {
+          if (!active) return;
+          const fresh = Array.isArray(me.permissions)
+            ? me.permissions
+            : Array.isArray(me.user?.permissions)
+              ? me.user.permissions
+              : null;
+          if (fresh) {
+            useAuthStore.getState().setPermissions(fresh);
+            setPermissionRefreshFailed(false);
+          } else {
+            setPermissionRefreshFailed(true);
+          }
+        })
+        .catch(() => {
+          if (active) setPermissionRefreshFailed(true);
+        });
+    };
+
+    refreshPermissions();
+    window.addEventListener('focus', refreshPermissions);
+    document.addEventListener('visibilitychange', refreshPermissions);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refreshPermissions);
+      document.removeEventListener('visibilitychange', refreshPermissions);
+    };
   }, [appToken, userRole]);
 
   const isAdmin = userRole === 'admin' || userRole === null; // null = not logged in, show all (guard elsewhere)
@@ -262,6 +235,11 @@ export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
 
       {/* ===== NAV TREE ===== */}
       <nav className="ax-sidebar__nav" role="tree" aria-label="Main menu">
+        {permissionRefreshFailed && userRole === 'org_user' && (
+          <p role="status" style={{ padding:'var(--ax-space-3) var(--ax-space-4)', fontSize:'var(--ax-text-2xs)', color:'var(--ax-viz-amber)', lineHeight:1.5 }}>
+            Sidebar access could not be refreshed. Reload the page to retry.
+          </p>
+        )}
 
         {/* Dashboard (top-level, always visible) */}
         {canSee(NAV_ITEMS[0]) && (

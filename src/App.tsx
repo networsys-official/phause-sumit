@@ -23,6 +23,7 @@ import { AppLayout } from './components/shell/AppLayout';
 import { CustomizerProvider } from './context/CustomizerContext';
 import { DocumentTitle } from './hooks/useDocumentTitle';
 import { useAuthStore } from './stores/auth.store';
+import { MENU_PERMISSIONS } from './lib/sidebar-menus';
 import { toast, Toaster } from 'sonner';
 import { getToastMessage } from './hooks/useToastFeedback';
 
@@ -585,19 +586,19 @@ export function App() {
             <Route path="dashboards/sales" element={<Navigate to="/" replace />} /> */}
             <Route index element={wrap(PhauseDashboard)} />
             <Route path="dashboard" element={wrap(PhauseDashboard)} />
-            <Route path="organisations/org" element={guardedWrap(OrganisationsOrg, 'organization:read')} />
-            <Route path="organisations/org/:organisationId" element={guardedWrap(OrganisationsOrgDetail, 'organization:read')} />
+            <Route path="organisations/org" element={guardedWrap(OrganisationsOrg, MENU_PERMISSIONS.organizations)} />
+            <Route path="organisations/org/:organisationId" element={guardedWrap(OrganisationsOrgDetail, MENU_PERMISSIONS.organizations)} />
             <Route path="organisations/org-user" element={adminOnlyWrap(OrganisationsOrgUser)} />
-            <Route path="employees" element={guardedWrap(Employees, 'employee:read')} />
-            <Route path="templates/*" element={guardedWrap(Templates, 'template:read')} />
-            <Route path="api/campaigns" element={guardedWrap(CampaignList, 'campaign:read')} />
+            <Route path="employees" element={guardedWrap(Employees, MENU_PERMISSIONS.employees)} />
+            <Route path="templates/*" element={guardedWrap(Templates, MENU_PERMISSIONS.templates)} />
+            <Route path="api/campaigns" element={guardedWrap(CampaignList, MENU_PERMISSIONS.campaigns)} />
             <Route path="api/campaigns/new" element={guardedWrap(CampaignCreate, 'campaign:create')} />
-            <Route path="api/campaigns/:campaignId" element={guardedWrap(CampaignDetails, 'campaign:read')} />
-            <Route path="api/campaigns/:campaignId/tracking-events" element={guardedWrap(TrackingEvents, 'campaign:read')} />
-            <Route path="tracking-events" element={guardedWrap(TrackingEventsIndex, 'campaign:read')} />
-            <Route path="reports" element={guardedWrap(Reports, 'report:read')} />
-            <Route path="training" element={guardedWrap(Training, 'training:read')} />
-            <Route path="billing" element={guardedWrap(Billing, 'subscription:read')} />
+            <Route path="api/campaigns/:campaignId" element={guardedWrap(CampaignDetails, MENU_PERMISSIONS.campaigns)} />
+            <Route path="api/campaigns/:campaignId/tracking-events" element={guardedWrap(TrackingEvents, MENU_PERMISSIONS.campaigns)} />
+            <Route path="tracking-events" element={guardedWrap(TrackingEventsIndex, MENU_PERMISSIONS.campaigns)} />
+            <Route path="reports" element={guardedWrap(Reports, MENU_PERMISSIONS.reports)} />
+            <Route path="training" element={guardedWrap(Training, MENU_PERMISSIONS.training)} />
+            <Route path="billing" element={guardedWrap(Billing, MENU_PERMISSIONS.billing)} />
             <Route path="billing/checkout" element={guardedWrap(BillingCheckout, 'subscription:manage')} />
             <Route
               path="smtp-configuration"

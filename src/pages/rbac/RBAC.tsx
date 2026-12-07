@@ -26,6 +26,10 @@ import {
 } from '../../api/roles/roles.api';
 import { useApiErrorHandler } from '../../hooks/useApiErrorHandler';
 import { useToastFeedback } from '../../hooks/useToastFeedback';
+import {
+  getSidebarMenuPermissionOptions,
+  type SidebarMenuPermissionOption,
+} from '../../lib/sidebar-menus';
 
 
 // ── icons ─────────────────────────────────────────────────────────────────────
@@ -57,15 +61,88 @@ function PermTag({ perm }: { perm: string }) {
   );
 }
 
+function SidebarMenuAccess({
+  selected,
+  options,
+  onToggle,
+}: {
+  selected: Set<string>;
+  options: SidebarMenuPermissionOption[];
+  onToggle: (permission: string) => void;
+}) {
+  const groupedOptions = new Map<string, SidebarMenuPermissionOption[]>();
+  for (const option of options) {
+    const group = groupedOptions.get(option.section) ?? [];
+    group.push(option);
+    groupedOptions.set(option.section, group);
+  }
+
+  return (
+    <section aria-label="Sidebar menu access" style={{ padding:'var(--ax-space-4)', border:'1px solid var(--ax-border)', borderRadius:'var(--ax-radius-lg)' }}>
+      <div style={{ marginBottom:'var(--ax-space-3)' }}>
+        <h3 style={{ margin:0, fontSize:'var(--ax-text-sm)', fontWeight:700, color:'var(--ax-text-strong)' }}>Sidebar menus</h3>
+        <p style={{ margin:'var(--ax-space-1) 0 0', fontSize:'var(--ax-text-xs)', color:'var(--ax-text-muted)' }}>
+          Choose which application menus members with this role can see. Selecting a menu adds its required view permission.
+        </p>
+      </div>
+      {options.length === 0 ? (
+        <p style={{ margin:0, fontSize:'var(--ax-text-xs)', color:'var(--ax-text-subtle)' }}>
+          No role-assignable sidebar permissions are registered. Check the permission catalog and migrations.
+        </p>
+      ) : (
+        <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(min(220px,100%),1fr))', gap:'var(--ax-space-4)' }}>
+          {[...groupedOptions.entries()].map(([section, sectionOptions]) => (
+            <div key={section}>
+              <p style={{ margin:'0 0 var(--ax-space-2)', fontSize:'var(--ax-text-2xs)', fontWeight:700, textTransform:'uppercase', letterSpacing:'.06em', color:'var(--ax-text-muted)' }}>
+                {section || 'Workspace'}
+              </p>
+              <div style={{ display:'grid', gap:'var(--ax-space-1)' }}>
+                {sectionOptions.map((option) => (
+                  <label
+                    key={option.permission}
+                    style={{
+                      display:'flex',
+                      alignItems:'flex-start',
+                      gap:'var(--ax-space-2)',
+                      cursor:'pointer',
+                      padding:'var(--ax-space-2)',
+                      borderRadius:'var(--ax-radius-md)',
+                      background:selected.has(option.permission) ? 'color-mix(in oklch,var(--ax-accent) 8%,transparent)' : 'transparent',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selected.has(option.permission)}
+                      onChange={() => onToggle(option.permission)}
+                      aria-label={`Show ${option.labels.join(' and ')} menu`}
+                      style={{ marginTop:3, accentColor:'var(--ax-accent)' }}
+                    />
+                    <span style={{ display:'grid', gap:2 }}>
+                      <span style={{ fontSize:'var(--ax-text-xs)', color:'var(--ax-text-strong)' }}>{option.labels.join(' & ')}</span>
+                      <code style={{ fontSize:'var(--ax-text-2xs)', color:'var(--ax-text-subtle)', fontFamily:'var(--ax-font-mono)' }}>{option.permission}</code>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 // ── Create Role modal ──────────────────────────────────────────────────────────
 function CreateRoleModal({
   onClose,
   onSave,
   permissionGroups,
+  menuOptions,
 }: {
   onClose: () => void;
   onSave: (r: Role) => void;
   permissionGroups: PermissionGroup[];
+  menuOptions: SidebarMenuPermissionOption[];
 }) {
   const [name, setName]           = useState('');
   const [selected, setSelected]   = useState<Set<string>>(new Set());
@@ -141,6 +218,8 @@ function CreateRoleModal({
               </div>
             </div>
             {error && <p role="alert" className="ax-field__error">{error}</p>}
+
+            <SidebarMenuAccess selected={selected} options={menuOptions} onToggle={toggle} />
 
             {/* permissions header */}
             <div>
@@ -246,11 +325,13 @@ function EditRoleModal({
   onClose,
   onSave,
   permissionGroups,
+  menuOptions,
 }: {
   role: Role;
   onClose: () => void;
   onSave: (r: Role) => void;
   permissionGroups: PermissionGroup[];
+  menuOptions: SidebarMenuPermissionOption[];
 }) {
   const [selected, setSelected]   = useState<Set<string>>(new Set(role.permissions));
   const [saving, setSaving]       = useState(false);
@@ -316,6 +397,8 @@ function EditRoleModal({
           <div className="ax-card__body" style={{ flex:1, overflowY:'auto', display:'flex', flexDirection:'column', gap:'var(--ax-space-4)' }}>
 
             {error && <p role="alert" className="ax-field__error">{error}</p>}
+
+            <SidebarMenuAccess selected={selected} options={menuOptions} onToggle={toggle} />
 
             {/* permissions header */}
             <div>
@@ -729,6 +812,10 @@ export function RBAC() {
     () => groupPermissions(permissionCatalog),
     [permissionCatalog],
   );
+  const menuOptions = useMemo(
+    () => getSidebarMenuPermissionOptions(permissionCatalog.map(({ key }) => key)),
+    [permissionCatalog],
+  );
 
   useEffect(() => {
     listAdminOrganizations().then((items) => {
@@ -802,6 +889,7 @@ export function RBAC() {
           onClose={() => setModal(null)}
           onSave={onRoleCreated}
           permissionGroups={permissionGroups}
+          menuOptions={menuOptions}
         />
       )}
       {modal === 'assign' && <AssignRoleModal roles={roles} onClose={() => setModal(null)} />}
@@ -811,6 +899,7 @@ export function RBAC() {
           onClose={() => setModal(null)}
           onSave={onRoleUpdated}
           permissionGroups={permissionGroups}
+          menuOptions={menuOptions}
         />
       )}
       {modal && typeof modal === 'object' && modal.type === 'delete' && (
