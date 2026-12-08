@@ -518,21 +518,7 @@ function SubscriptionCard({ sub, onCancel, cancelling }: {
           )}
         </section> */}
 
-        {/* <section>
-          <h3 style={{ margin: '0 0 12px', fontSize: 'var(--ax-text-md)', color: 'var(--ax-text-strong)' }}>Included Features</h3>
-          {Object.keys(plan.features || {}).length === 0 ? (
-            <p style={{ color: 'var(--ax-text-muted)', fontSize: 'var(--ax-text-sm)' }}>No feature details are available for this plan.</p>
-          ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 10 }}>
-              {Object.entries(plan.features || {}).map(([key, value]) => (
-                <div key={key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '9px 12px', borderRadius: 8, background: 'var(--ax-surface-subtle)' }}>
-                  <span style={{ fontSize: 'var(--ax-text-sm)', color: 'var(--ax-text)' }}>{featureLabel(key)}</span>
-                  <FeatureValueView value={value} />
-                </div>
-              ))}
-            </div>
-          )}
-        </section> */}
+        {/* <secntion> */}
       </div>
 
       {/* {sub.status === 'active' && !sub.cancelAtPeriodEnd && (

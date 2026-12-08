@@ -520,7 +520,7 @@ export function Billing() {
                     {plan.description && <p style={{ fontSize: 'var(--ax-text-sm)', color: 'var(--ax-text-muted)', marginTop: 6 }}>{plan.description}</p>}
                   </div>
                   <div className="ax-cluster" style={{ gap: 'var(--ax-space-2)' }}>
-                    <Link className="ax-btn ax-btn--secondary" to="/pages/pricing">Change plan</Link>
+                    <Link className="ax-btn ax-btn--secondary" to="/billing">Change plan</Link>
                     <button
                       type="button"
                       className="ax-btn ax-btn--ghost"

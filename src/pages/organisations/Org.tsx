@@ -594,9 +594,11 @@ export function Org({ onViewOrganisation }: Props) {
         title="Organisations"
         subtitle="Every organisation on the platform and its authorization status."
         actions={
-          <button type="button" className="ax-btn ax-btn--primary" onClick={() => setCreateOpen(true)}>
-            {ICON_PLUS}<span className="ax-btn__label">Create Organisation</span>
-          </button>
+          userRole === 'admin' ? (
+            <button type="button" className="ax-btn ax-btn--primary" onClick={() => setCreateOpen(true)}>
+              {ICON_PLUS}<span className="ax-btn__label">Create Organisation</span>
+            </button>
+          ) : null
         }
       />
       {loadError && <div role="alert" className="ax-alert ax-alert--danger"><p className="ax-alert__message">{loadError}</p></div>}

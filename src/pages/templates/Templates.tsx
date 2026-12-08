@@ -13,7 +13,7 @@ import { useCustomizer } from "../../context/CustomizerContext";
 import { Lock } from 'lucide-react';
 
 import { apiClient } from "../../api/client";
-import { getAppToken } from "../../stores/auth.store";
+import { getAppToken, useAuthStore } from "../../stores/auth.store";
 import { useToastFeedback } from '../../hooks/useToastFeedback';
 
 
@@ -187,6 +187,7 @@ function TemplateForm({
   onCancel: () => void;
   onSubmit: (values: TemplateFormValues) => void;
 }) {
+  const isSuperAdmin = useAuthStore((state) => state.userRole === "admin");
   const [form, setForm] = useState<TemplateFormValues>(
     initial ?? {
       name: "",
@@ -207,7 +208,15 @@ function TemplateForm({
   ) => setForm((current) => ({ ...current, [key]: value }));
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    onSubmit(form);
+    onSubmit(
+      isSuperAdmin
+        ? form
+        : {
+            ...form,
+            isPremium: initial?.isPremium ?? false,
+            isLocked: initial?.isLocked ?? false,
+          },
+    );
   };
   return (
     <div
@@ -388,6 +397,7 @@ function TemplateForm({
                 </select>
               </div>
             </div>
+            {isSuperAdmin && (
             <section className="tpl-form-settings" aria-label="Template access settings">
               <div className="tpl-form-settings__header">
                 <div>
@@ -440,6 +450,7 @@ function TemplateForm({
                 </div>
               </div>
             </section>
+            )}
             <label className="ax-check">
               <input
                 type="checkbox"
