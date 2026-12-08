@@ -214,7 +214,7 @@ const humanRiskFactors = [
         subtitle="Live overview of your phishing simulation programme."
         actions={
           <>
-            <Link className="ax-btn ax-btn--secondary" to="/api/campaigns/new">
+            <Link className="ax-btn ax-btn--secondary" to="/campaigns/new">
               <svg className="ax-btn__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5l0 14" /><path d="M5 12l14 0" /></svg>
               <span className="ax-btn__label">New Campaign</span>
             </Link>
@@ -260,7 +260,7 @@ const humanRiskFactors = [
               <h2 className="ax-card__title">Campaigns</h2>
               <p className="ax-card__subtitle">Most recent phishing simulations</p>
             </div>
-            <Link className="ax-btn ax-btn--link" to="/api/campaigns">View all</Link>
+            <Link className="ax-btn ax-btn--link" to="/campaigns">View all</Link>
           </div>
 
           {/* status summary strip */}
@@ -299,7 +299,7 @@ const humanRiskFactors = [
                 ) : recentCampaigns.length === 0 ? (
                   <tr className="ax-table__row">
                     <td className="ax-table__td" colSpan={4} style={{ textAlign: 'center', color: 'var(--ax-text-subtle)', padding: 'var(--ax-space-8)' }}>
-                      No campaigns yet — <Link className="ax-link" to="/api/campaigns/new">create one</Link>
+                      No campaigns yet — <Link className="ax-link" to="/campaigns/new">create one</Link>
                     </td>
                   </tr>
                 ) : (
@@ -308,7 +308,7 @@ const humanRiskFactors = [
                       <td className="ax-table__td">
                         <Link
                           className="ax-link"
-                          to={`/api/campaigns/${c.id}`}
+                          to={`/campaigns/${c.id}`}
                           style={{ fontWeight: 'var(--ax-weight-medium)', color: 'var(--ax-text-strong)' }}
                         >
                           {c.name}

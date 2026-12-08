@@ -1,5 +1,5 @@
 /*
- * Phause — Campaign Tracking Events (route "api/campaigns/:campaignId/tracking-events").
+ * Phause — Campaign Tracking Events (route "campaigns/:campaignId/tracking-events").
  *
  * Read-only view of the first three funnel stages for one campaign:
  *   9.1 pixel_open   — email opened (tracking pixel fired by email client)
@@ -445,7 +445,7 @@ export function TrackingEvents() {
         title="Tracking Events"
         subtitle={`Simulation engagement events for campaign ${campaignId}.`}
         actions={
-          <Link className="ax-btn ax-btn--secondary" to={`/api/campaigns/${campaignId}`}>
+          <Link className="ax-btn ax-btn--secondary" to={`/campaigns/${campaignId}`}>
             <span className="ax-btn__label">Back to campaign</span>
           </Link>
         }

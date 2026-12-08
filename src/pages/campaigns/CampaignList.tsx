@@ -72,10 +72,10 @@ export function CampaignList() {
   };
 
   return <>
-    <PageHead title="Campaigns" subtitle="Plan, review, and control authorised phishing simulations." actions={<button type="button" className="ax-btn ax-btn--primary" onClick={() => navigate('/api/campaigns/new')}>Create Campaign</button>} />
+    <PageHead title="Campaigns" subtitle="Plan, review, and control authorised phishing simulations." actions={<button type="button" className="ax-btn ax-btn--primary" onClick={() => navigate('/campaigns/new')}>Create Campaign</button>} />
     {deleteError && <div role="alert" className="ax-alert ax-alert--danger"><p className="ax-alert__message">{deleteError}</p></div>}
     <CampaignFilters search={search} status={status} templateId={templateId} templates={templates} onSearch={setSearch} onStatus={setStatus} onTemplate={setTemplateId} />
-    {isLoading ? <p style={{ color: 'var(--ax-text-muted)' }}>Loading campaigns…</p> : <div className="ax-dash-grid"><CampaignTable campaigns={filtered} templates={templates} onView={(campaign) => navigate(`/api/campaigns/${campaign.id}`)} onDispatch={(campaign) => setDispatchTarget(campaign)} onDelete={setDeleteTarget} /></div>}
+    {isLoading ? <p style={{ color: 'var(--ax-text-muted)' }}>Loading campaigns…</p> : <div className="ax-dash-grid"><CampaignTable campaigns={filtered} templates={templates} onView={(campaign) => navigate(`/campaigns/${campaign.id}`)} onDispatch={(campaign) => setDispatchTarget(campaign)} onDelete={setDeleteTarget} /></div>}
     {dispatchTarget && (
       <ConfirmDialog
         title={`Dispatch "${dispatchTarget.name}"?`}

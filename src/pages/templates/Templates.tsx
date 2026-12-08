@@ -1683,7 +1683,7 @@ export function Templates({
 
     try {
       navigate(
-        `/api/campaigns/new?templateId=${encodeURIComponent(template.id)}`,
+        `/campaigns/new?templateId=${encodeURIComponent(template.id)}`,
       );
     } catch (error) {
       setLoadError(

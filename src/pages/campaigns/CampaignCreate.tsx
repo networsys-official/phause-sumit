@@ -35,7 +35,7 @@ export function CampaignCreate() {
     setError('');
     try {
       const campaign = await createCampaign(input);
-      navigate(`/api/campaigns/${campaign.id}`, {
+      navigate(`/campaigns/${campaign.id}`, {
         replace: true,
         state: { notice: 'Campaign created successfully.' },
       });

@@ -8,7 +8,7 @@
  *
  * Navigation flow:
  *   Sidebar → /tracking-events         (this page, campaign picker)
- *   CampaignDetails → Tracking Events  (goes to /api/campaigns/:id/tracking-events)
+ *   CampaignDetails → Tracking Events  (goes to /campaigns/:id/tracking-events)
  *
  * Campaigns and tracking events come from the authenticated API.
  */
