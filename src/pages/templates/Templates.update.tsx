@@ -33,10 +33,11 @@ export interface PhishingTemplate {
   difficulty: TemplateDifficulty;
   disclaimerEnabled: boolean;
   isPremium: boolean;
-  isLocked: boolean;
+  requiresUpgrade: boolean;
+  isGlobal: boolean;
 }
 
-type TemplateFormValues = Omit<PhishingTemplate, "id">;
+type TemplateFormValues = Omit<PhishingTemplate, "id" | "requiresUpgrade">;
 type ModalState =
   | "create"
   | { edit: PhishingTemplate }
@@ -159,7 +160,7 @@ function TemplateForm({
       difficulty: "medium",
       disclaimerEnabled: false,
       isPremium: false,
-      isLocked: false,
+      isGlobal: false,
     },
   );
   const set = <K extends keyof TemplateFormValues>(

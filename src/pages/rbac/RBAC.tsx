@@ -6,22 +6,33 @@
  *      "Create Role" opens a modal with name, description, permission checkboxes.
  *   2. Assign Role — pick an org user + role → POST /roles/assign.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { PageHead } from '../../components/shell/PageHead';
 import { listAdminOrganizations } from '../../api/organisations/orgUsers.api';
 import { useAuthStore } from '../../stores/auth.store';
 import {
   listRoles,
   createRole,
+  createPermission,
   updateRole,
   deleteRole,
   assignRole,
-  PERMISSION_GROUPS,
+  groupPermissions,
+  listPermissionCatalog,
   type Role,
+  type PermissionCatalogItem,
+  type PermissionGroup,
   type RoleFormValues,
 } from '../../api/roles/roles.api';
 import { useApiErrorHandler } from '../../hooks/useApiErrorHandler';
 import { useToastFeedback } from '../../hooks/useToastFeedback';
+import {
+  getSidebarMenuPermissionOptions,
+  type ManagedSidebarMenu,
+  type SidebarMenuPermissionOption,
+} from '../../lib/sidebar-menus';
+import { listAdminSidebarMenus } from '../../api/sidebar-menus.api';
+import { SidebarMenuCatalog } from './SidebarMenuCatalog';
 
 
 // ── icons ─────────────────────────────────────────────────────────────────────
@@ -53,8 +64,89 @@ function PermTag({ perm }: { perm: string }) {
   );
 }
 
+function SidebarMenuAccess({
+  selected,
+  options,
+  onToggle,
+}: {
+  selected: Set<string>;
+  options: SidebarMenuPermissionOption[];
+  onToggle: (permission: string) => void;
+}) {
+  const groupedOptions = new Map<string, SidebarMenuPermissionOption[]>();
+  for (const option of options) {
+    const group = groupedOptions.get(option.section) ?? [];
+    group.push(option);
+    groupedOptions.set(option.section, group);
+  }
+
+  return (
+    <section aria-label="Sidebar menu access" style={{ padding:'var(--ax-space-4)', border:'1px solid var(--ax-border)', borderRadius:'var(--ax-radius-lg)' }}>
+      <div style={{ marginBottom:'var(--ax-space-3)' }}>
+        <h3 style={{ margin:0, fontSize:'var(--ax-text-sm)', fontWeight:700, color:'var(--ax-text-strong)' }}>Sidebar menus</h3>
+        <p style={{ margin:'var(--ax-space-1) 0 0', fontSize:'var(--ax-text-xs)', color:'var(--ax-text-muted)' }}>
+          Choose which application menus members with this role can see. Selecting a menu adds its required view permission.
+        </p>
+      </div>
+      {options.length === 0 ? (
+        <p style={{ margin:0, fontSize:'var(--ax-text-xs)', color:'var(--ax-text-subtle)' }}>
+          No role-assignable sidebar permissions are registered. Check the permission catalog and migrations.
+        </p>
+      ) : (
+        <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(min(220px,100%),1fr))', gap:'var(--ax-space-4)' }}>
+          {[...groupedOptions.entries()].map(([section, sectionOptions]) => (
+            <div key={section}>
+              <p style={{ margin:'0 0 var(--ax-space-2)', fontSize:'var(--ax-text-2xs)', fontWeight:700, textTransform:'uppercase', letterSpacing:'.06em', color:'var(--ax-text-muted)' }}>
+                {section || 'Workspace'}
+              </p>
+              <div style={{ display:'grid', gap:'var(--ax-space-1)' }}>
+                {sectionOptions.map((option) => (
+                  <label
+                    key={option.permission}
+                    style={{
+                      display:'flex',
+                      alignItems:'flex-start',
+                      gap:'var(--ax-space-2)',
+                      cursor:'pointer',
+                      padding:'var(--ax-space-2)',
+                      borderRadius:'var(--ax-radius-md)',
+                      background:selected.has(option.permission) ? 'color-mix(in oklch,var(--ax-accent) 8%,transparent)' : 'transparent',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selected.has(option.permission)}
+                      onChange={() => onToggle(option.permission)}
+                      aria-label={`Show ${option.labels.join(' and ')} menu`}
+                      style={{ marginTop:3, accentColor:'var(--ax-accent)' }}
+                    />
+                    <span style={{ display:'grid', gap:2 }}>
+                      <span style={{ fontSize:'var(--ax-text-xs)', color:'var(--ax-text-strong)' }}>{option.labels.join(' & ')}</span>
+                      <code style={{ fontSize:'var(--ax-text-2xs)', color:'var(--ax-text-subtle)', fontFamily:'var(--ax-font-mono)' }}>{option.permission}</code>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 // ── Create Role modal ──────────────────────────────────────────────────────────
-function CreateRoleModal({ onClose, onSave }: { onClose: () => void; onSave: (r: Role) => void }) {
+function CreateRoleModal({
+  onClose,
+  onSave,
+  permissionGroups,
+  menuOptions,
+}: {
+  onClose: () => void;
+  onSave: (r: Role) => void;
+  permissionGroups: PermissionGroup[];
+  menuOptions: SidebarMenuPermissionOption[];
+}) {
   const [name, setName]           = useState('');
   const [selected, setSelected]   = useState<Set<string>>(new Set());
   const [saving, setSaving]       = useState(false);
@@ -76,17 +168,17 @@ function CreateRoleModal({ onClose, onSave }: { onClose: () => void; onSave: (r:
       return next;
     });
   }
-  function selectAll() { setSelected(new Set(PERMISSION_GROUPS.flatMap((g) => g.permissions.map((p) => p.key)))); }
+  function selectAll() { setSelected(new Set(permissionGroups.flatMap((g) => g.permissions.map((p) => p.key)))); }
   function clearAll()  { setSelected(new Set()); }
 
   const filteredGroups = search.trim()
-    ? PERMISSION_GROUPS.map((g) => ({
+    ? permissionGroups.map((g) => ({
         ...g,
         permissions: g.permissions.filter(
           (p) => p.key.includes(search.toLowerCase()) || p.label.toLowerCase().includes(search.toLowerCase()),
         ),
       })).filter((g) => g.permissions.length > 0)
-    : PERMISSION_GROUPS;
+    : permissionGroups;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -129,6 +221,8 @@ function CreateRoleModal({ onClose, onSave }: { onClose: () => void; onSave: (r:
               </div>
             </div>
             {error && <p role="alert" className="ax-field__error">{error}</p>}
+
+            <SidebarMenuAccess selected={selected} options={menuOptions} onToggle={toggle} />
 
             {/* permissions header */}
             <div>
@@ -229,7 +323,19 @@ function CreateRoleModal({ onClose, onSave }: { onClose: () => void; onSave: (r:
 }
 
 // ── Edit Role modal ────────────────────────────────────────────────────────────
-function EditRoleModal({ role, onClose, onSave }: { role: Role; onClose: () => void; onSave: (r: Role) => void }) {
+function EditRoleModal({
+  role,
+  onClose,
+  onSave,
+  permissionGroups,
+  menuOptions,
+}: {
+  role: Role;
+  onClose: () => void;
+  onSave: (r: Role) => void;
+  permissionGroups: PermissionGroup[];
+  menuOptions: SidebarMenuPermissionOption[];
+}) {
   const [selected, setSelected]   = useState<Set<string>>(new Set(role.permissions));
   const [saving, setSaving]       = useState(false);
   const [search, setSearch]       = useState('');
@@ -250,17 +356,17 @@ function EditRoleModal({ role, onClose, onSave }: { role: Role; onClose: () => v
       return next;
     });
   }
-  function selectAll() { setSelected(new Set(PERMISSION_GROUPS.flatMap((g) => g.permissions.map((p) => p.key)))); }
+  function selectAll() { setSelected(new Set(permissionGroups.flatMap((g) => g.permissions.map((p) => p.key)))); }
   function clearAll()  { setSelected(new Set()); }
 
   const filteredGroups = search.trim()
-    ? PERMISSION_GROUPS.map((g) => ({
+    ? permissionGroups.map((g) => ({
         ...g,
         permissions: g.permissions.filter(
           (p) => p.key.includes(search.toLowerCase()) || p.label.toLowerCase().includes(search.toLowerCase()),
         ),
       })).filter((g) => g.permissions.length > 0)
-    : PERMISSION_GROUPS;
+    : permissionGroups;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -294,6 +400,8 @@ function EditRoleModal({ role, onClose, onSave }: { role: Role; onClose: () => v
           <div className="ax-card__body" style={{ flex:1, overflowY:'auto', display:'flex', flexDirection:'column', gap:'var(--ax-space-4)' }}>
 
             {error && <p role="alert" className="ax-field__error">{error}</p>}
+
+            <SidebarMenuAccess selected={selected} options={menuOptions} onToggle={toggle} />
 
             {/* permissions header */}
             <div>
@@ -564,6 +672,162 @@ function ConfirmDeleteModal({ role, onClose, onConfirm, deleting }: { role: Role
   );
 }
 
+function PermissionCatalogScreen({
+  permissions,
+  loading,
+  onCreated,
+}: {
+  permissions: PermissionCatalogItem[];
+  loading: boolean;
+  onCreated: (permission: PermissionCatalogItem) => void;
+}) {
+  const [key, setKey] = useState('');
+  const [description, setDescription] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useToastFeedback('', 'error');
+  const [success, setSuccess] = useToastFeedback(false, 'success', 'Permission added to catalog.');
+  const [search, setSearch] = useState('');
+  const groups = useMemo(() => groupPermissions(permissions), [permissions]);
+  const filteredGroups = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return groups;
+    return groups
+      .map((group) => ({
+        ...group,
+        permissions: group.permissions.filter((permission) => {
+          const description = permissions.find((entry) => entry.key === permission.key)?.description ?? '';
+          return `${group.group} ${permission.label} ${permission.key} ${description}`.toLowerCase().includes(query);
+        }),
+      }))
+      .filter((group) => group.permissions.length > 0);
+  }, [groups, permissions, search]);
+  const visibleCount = filteredGroups.reduce((count, group) => count + group.permissions.length, 0);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setError('');
+    setSuccess(false);
+    setSaving(true);
+    try {
+      const created = await createPermission(key, description || undefined);
+      onCreated(created);
+      setKey('');
+      setDescription('');
+      setSuccess(true);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to add permission.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="ax-dash-grid">
+      <section className="ax-card ax-col--12">
+        <div className="ax-card__header">
+          <div className="ax-card__titles">
+            <h2 className="ax-card__title">Add permission</h2>
+            <p className="ax-card__subtitle">Register a permission key so it can be selected when creating or editing a role.</p>
+          </div>
+        </div>
+        <div className="ax-card__body">
+          <p role="note" style={{ margin:'0 0 var(--ax-space-4)', padding:'var(--ax-space-3)', border:'1px solid var(--ax-border)', borderRadius:'var(--ax-radius-md)', color:'var(--ax-text-muted)', fontSize:'var(--ax-text-xs)', lineHeight:1.6 }}>
+            Permissions control access to routes and actions that already exist. Adding a permission here does not create a page or sidebar menu; the frontend route and menu item must also be implemented.
+          </p>
+          <form onSubmit={submit} style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(min(240px,100%),1fr))', gap:'var(--ax-space-3)', alignItems:'end' }}>
+            <div className="ax-field">
+              <label className="ax-label" htmlFor="permission-key">Permission key <span style={{color:'var(--ax-danger-500)'}}>*</span></label>
+              <input
+                id="permission-key"
+                className="ax-input"
+                value={key}
+                onChange={(event) => setKey(event.target.value)}
+                placeholder="e.g. org-user:read"
+                pattern="[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)?"
+                title="Use a lowercase module or module:action key, such as org-user or org-user:read."
+                required
+              />
+            </div>
+            <div className="ax-field">
+              <label className="ax-label" htmlFor="permission-description">Description</label>
+              <input
+                id="permission-description"
+                className="ax-input"
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                placeholder="e.g. View organization users"
+                maxLength={255}
+              />
+            </div>
+            <button type="submit" className={`ax-btn ax-btn--primary${saving ? ' is-loading' : ''}`} disabled={saving} aria-busy={saving}>
+              <span className="ax-btn__spinner" aria-hidden="true" />
+              <span className="ax-btn__label">Add permission</span>
+            </button>
+          </form>
+          {error && <p role="alert" className="ax-field__error" style={{ marginTop:'var(--ax-space-3)' }}>{error}</p>}
+          {success && <p role="status" style={{ marginTop:'var(--ax-space-3)', color:'var(--ax-viz-emerald)', fontSize:'var(--ax-text-xs)' }}>Permission added. It is now available in the role permission selector.</p>}
+        </div>
+      </section>
+
+      <section className="ax-card ax-col--12" style={{ minInlineSize:0 }}>
+        <div className="ax-card__header">
+          <div className="ax-card__titles">
+            <h2 className="ax-card__title">Permission catalog</h2>
+            <p className="ax-card__subtitle">
+              {search.trim()
+                ? `Showing ${visibleCount} of ${permissions.length} permissions.`
+                : `${permissions.length} registered permission${permissions.length !== 1 ? 's' : ''}.`}
+            </p>
+          </div>
+        </div>
+        {loading ? (
+          <div className="ax-card__body" aria-busy="true">Loading permissions…</div>
+        ) : permissions.length === 0 ? (
+          <div className="ax-card__body" style={{ color:'var(--ax-text-subtle)' }}>No permissions are registered yet.</div>
+        ) : (
+          <div className="ax-card__body" style={{ display:'grid', gap:'var(--ax-space-5)' }}>
+            <div className="ax-field">
+              <label className="ax-label" htmlFor="permission-catalog-search">Search permissions</label>
+              <input
+                id="permission-catalog-search"
+                className="ax-input"
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search by name, key, or group…"
+              />
+            </div>
+            {filteredGroups.length === 0 ? (
+              <p role="status" style={{ margin:0, color:'var(--ax-text-subtle)', fontSize:'var(--ax-text-sm)' }}>
+                No permissions match “{search}”.
+              </p>
+            ) : (
+              <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(min(360px,100%),1fr))', gap:'var(--ax-space-4)', alignItems:'start' }}>
+                {filteredGroups.map((group) => (
+                  <section key={group.group} aria-label={`${group.group} permissions`} style={{ minInlineSize:0, border:'1px solid var(--ax-border)', borderRadius:'var(--ax-radius-lg)', background:'var(--ax-surface-subtle)', padding:'var(--ax-space-4)' }}>
+                    <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:'var(--ax-space-3)', marginBottom:'var(--ax-space-3)' }}>
+                      <h3 style={{ margin:0, fontSize:'var(--ax-text-sm)', fontWeight:'var(--ax-weight-semibold)', color:'var(--ax-text-strong)' }}>{group.group}</h3>
+                      <span className="ax-badge ax-badge--soft ax-badge--pill">{group.permissions.length}</span>
+                    </div>
+                    <div style={{ display:'grid', gap:'var(--ax-space-2)' }}>
+                      {group.permissions.map((permission) => (
+                        <div key={permission.key} style={{ display:'grid', gap:'var(--ax-space-1)', padding:'var(--ax-space-3)', border:'1px solid var(--ax-border)', borderRadius:'var(--ax-radius-md)', background:'var(--ax-surface)' }}>
+                          <span style={{ fontSize:'var(--ax-text-sm)', color:'var(--ax-text-strong)' }}>{permission.label}</span>
+                          <code style={{ overflowWrap:'anywhere', fontSize:'var(--ax-text-2xs)', color:'var(--ax-text-subtle)', fontFamily:'var(--ax-font-mono)' }}>{permission.key}</code>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
 // ── Main RBAC page ─────────────────────────────────────────────────────────────
 type Modal = 'create' | 'assign' | { type: 'edit'; role: Role } | { type: 'delete'; role: Role } | null;
 
@@ -572,11 +836,31 @@ export function RBAC() {
   const setOrgId = useAuthStore((state) => state.setOrgId);
   const [organizations, setOrganizations] = useState<Array<{ id: string; name: string; region: string }>>([]);
   const [roles, setRoles]     = useState<Role[]>([]);
+  const [permissionCatalog, setPermissionCatalog] = useState<PermissionCatalogItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useToastFeedback('', 'error');
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useToastFeedback('', 'error');
+  const [catalogReload, setCatalogReload] = useState(0);
   const [modal, setModal]     = useState<Modal>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'roles' | 'permissions' | 'menus'>('roles');
+  const [sidebarMenus, setSidebarMenus] = useState<ManagedSidebarMenu[]>([]);
+  const [menuCatalogLoading, setMenuCatalogLoading] = useState(true);
+  const [menuCatalogError, setMenuCatalogError] = useToastFeedback('', 'error');
+  const [menuCatalogReload, setMenuCatalogReload] = useState(0);
   const handleApiError = useApiErrorHandler();
+  const permissionGroups = useMemo(
+    () => groupPermissions(permissionCatalog),
+    [permissionCatalog],
+  );
+  const menuOptions = useMemo(
+    () => getSidebarMenuPermissionOptions(
+      permissionCatalog.map(({ key }) => key),
+      sidebarMenus,
+    ),
+    [permissionCatalog, sidebarMenus],
+  );
 
   useEffect(() => {
     listAdminOrganizations().then((items) => {
@@ -601,9 +885,67 @@ export function RBAC() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orgId]);
 
+  useEffect(() => {
+    let active = true;
+    setCatalogLoading(true);
+    setCatalogError('');
+    listPermissionCatalog()
+      .then((items) => {
+        if (active) setPermissionCatalog(items);
+      })
+      .catch((err: unknown) => {
+        if (active) setCatalogError(handleApiError(err, 'Unable to load permission catalog.'));
+      })
+      .finally(() => {
+        if (active) setCatalogLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalogReload]);
+
+  useEffect(() => {
+    let active = true;
+    setMenuCatalogLoading(true);
+    setMenuCatalogError('');
+    listAdminSidebarMenus()
+      .then((items) => {
+        if (active) setSidebarMenus(items);
+      })
+      .catch((err: unknown) => {
+        if (active) setMenuCatalogError(handleApiError(err, 'Unable to load sidebar menus.'));
+      })
+      .finally(() => {
+        if (active) setMenuCatalogLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menuCatalogReload]);
+
   function onRoleCreated(r: Role) {
     setRoles((prev) => [r, ...prev]);
     setModal(null);
+  }
+
+  function onPermissionCreated(permission: PermissionCatalogItem) {
+    setPermissionCatalog((prev) =>
+      [...prev, permission].sort((left, right) => left.key.localeCompare(right.key)),
+    );
+  }
+
+  function onMenuCreated(menu: ManagedSidebarMenu) {
+    setSidebarMenus((prev) => [...prev, menu].sort((left, right) => left.label.localeCompare(right.label)));
+  }
+
+  function onMenuUpdated(menu: ManagedSidebarMenu) {
+    setSidebarMenus((prev) => prev.map((item) => item.id === menu.id ? menu : item));
+  }
+
+  function onMenuDeleted(id: string) {
+    setSidebarMenus((prev) => prev.filter((menu) => menu.id !== id));
   }
 
   function onRoleUpdated(r: Role) {
@@ -619,10 +961,23 @@ export function RBAC() {
 
   return (
     <>
-      {modal === 'create' && <CreateRoleModal onClose={() => setModal(null)} onSave={onRoleCreated} />}
+      {modal === 'create' && (
+        <CreateRoleModal
+          onClose={() => setModal(null)}
+          onSave={onRoleCreated}
+          permissionGroups={permissionGroups}
+          menuOptions={menuOptions}
+        />
+      )}
       {modal === 'assign' && <AssignRoleModal roles={roles} onClose={() => setModal(null)} />}
       {modal && typeof modal === 'object' && modal.type === 'edit' && (
-        <EditRoleModal role={modal.role} onClose={() => setModal(null)} onSave={onRoleUpdated} />
+        <EditRoleModal
+          role={modal.role}
+          onClose={() => setModal(null)}
+          onSave={onRoleUpdated}
+          permissionGroups={permissionGroups}
+          menuOptions={menuOptions}
+        />
       )}
       {modal && typeof modal === 'object' && modal.type === 'delete' && (
         <ConfirmDeleteModal role={modal.role} onClose={() => setModal(null)}
@@ -631,32 +986,100 @@ export function RBAC() {
 
       <PageHead
         title="Roles & Permissions"
-        subtitle="Create roles, define permission sets, and assign them to org users."
-        actions={
+        subtitle="Manage roles and the permission keys available to them."
+        actions={activeTab === 'roles' ? (
           <>
             <button type="button" className="ax-btn ax-btn--secondary" onClick={() => setModal('assign')} disabled={roles.length === 0}>
               {IC_USER}<span className="ax-btn__label">Assign Role</span>
             </button>
-            <button type="button" className="ax-btn ax-btn--primary" onClick={() => setModal('create')}>
+            <button
+              type="button"
+              className="ax-btn ax-btn--primary"
+              onClick={() => setModal('create')}
+              disabled={catalogLoading || Boolean(catalogError)}
+              title={catalogError || undefined}
+            >
               {IC_PLUS}<span className="ax-btn__label">Create Role</span>
             </button>
           </>
-        }
+        ) : undefined}
       />
       {loadError && <div role="alert" className="ax-alert ax-alert--danger"><p className="ax-alert__message">{loadError}</p></div>}
-      <div className="ax-field" style={{ maxWidth: 420, marginBlockEnd: 'var(--ax-space-5)' }}>
+      {activeTab !== 'menus' && <div className="ax-field" style={{ maxWidth: 420, marginBlockEnd: 'var(--ax-space-5)' }}>
         <label className="ax-label" htmlFor="rbac-tenant">Organization</label>
         <select id="rbac-tenant" className="ax-select" value={orgId ?? ''} onChange={(event) => setOrgId(event.target.value)}>
           <option value="" disabled>Select organization</option>
           {organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}
         </select>
+      </div>}
+
+      <div role="tablist" aria-label="RBAC sections" style={{ display:'flex', gap:'var(--ax-space-2)', marginBottom:'var(--ax-space-5)', borderBottom:'1px solid var(--ax-border)' }}>
+        {([
+          ['roles', 'Roles'],
+          ['permissions', 'Permissions'],
+          ['menus', 'Sidebar Menus'],
+        ] as const).map(([tab, label]) => (
+          <button
+            key={tab}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab}
+            onClick={() => setActiveTab(tab)}
+            style={{
+              padding:'var(--ax-space-3) var(--ax-space-4)',
+              border:0,
+              borderBottom: activeTab === tab ? '2px solid var(--ax-accent)' : '2px solid transparent',
+              background:'transparent',
+              color: activeTab === tab ? 'var(--ax-text-strong)' : 'var(--ax-text-muted)',
+              cursor:'pointer',
+              fontWeight:600,
+            }}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
+      {catalogError && activeTab === 'permissions' && (
+        <div role="alert" className="ax-alert ax-alert--danger" style={{ marginBottom:'var(--ax-space-4)' }}>
+          <p className="ax-alert__message">{catalogError}</p>
+          <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => setCatalogReload((value) => value + 1)}>
+            Retry
+          </button>
+        </div>
+      )}
+      {menuCatalogError && activeTab === 'menus' && (
+        <div role="alert" className="ax-alert ax-alert--danger" style={{ marginBottom:'var(--ax-space-4)' }}>
+          <p className="ax-alert__message">{menuCatalogError}</p>
+          <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => setMenuCatalogReload((value) => value + 1)}>
+            Retry
+          </button>
+        </div>
+      )}
+
+      {activeTab === 'permissions' ? (
+        <PermissionCatalogScreen
+          permissions={permissionCatalog}
+          loading={catalogLoading}
+          onCreated={onPermissionCreated}
+        />
+      ) : activeTab === 'menus' ? (
+        <SidebarMenuCatalog
+          menus={sidebarMenus}
+          permissions={permissionCatalog}
+          loading={menuCatalogLoading}
+          error=""
+          onCreated={onMenuCreated}
+          onUpdated={onMenuUpdated}
+          onDeleted={onMenuDeleted}
+        />
+      ) : (
+        <>
       {/* ── summary strip ─────────────────────────────────────────────── */}
       <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))', gap:'var(--ax-space-4)', marginBottom:'var(--ax-space-6)' }}>
         {[
           { label:'Total Roles',   value: roles.length },
-          { label:'Total Permissions', value: new Set(roles.flatMap((r) => r.permissions)).size },
+          { label:'Permission Catalog', value: permissionCatalog.length },
         ].map(({ label, value }) => (
           <div key={label} className="ax-card ax-kpi" role="region" aria-label={label}>
             <div className="ax-card__body">
@@ -777,27 +1200,41 @@ export function RBAC() {
       </div>
 
       {/* ── Permission reference ───────────────────────────────────────── */}
-        <div className="ax-card ax-col--12" style={{ minInlineSize: 0 }}>
+      <div className="ax-card ax-col--12" style={{ minInlineSize: 0 }}>
         <div className="ax-card__header">
-          <div className="ax-card__titles"><h2 className="ax-card__title">Permission Reference</h2><p className="ax-card__subtitle">All available permissions grouped by resource.</p></div>
+          <div className="ax-card__titles">
+            <h2 className="ax-card__title">Permission Reference</h2>
+            <p className="ax-card__subtitle">Browse catalog permissions when configuring a role.</p>
+          </div>
+          <span className="ax-badge">{permissionCatalog.length} permissions</span>
         </div>
-        <div className="ax-card__body" style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(min(280px,100%),1fr))', gap:'var(--ax-space-5)' }}>
-          {PERMISSION_GROUPS.map((g) => (
-            <div key={g.group}>
-              <p style={{ margin:'0 0 var(--ax-space-2)', fontSize:'var(--ax-text-xs)', fontWeight:700, textTransform:'uppercase', letterSpacing:'.06em', color:'var(--ax-text-muted)' }}>{g.group}</p>
-                  <div style={{ display:'flex', flexDirection:'column', gap:4, minInlineSize: 0 }}>
-                {g.permissions.map((p) => (
-                  <div key={p.key} style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:'var(--ax-space-2)' }}>
-                    <span style={{ minInlineSize: 0, fontSize:'var(--ax-text-xs)', color:'var(--ax-text)' }}>{p.label}</span>
-                    <code style={{ minInlineSize: 0, overflowWrap:'anywhere', textAlign:'end', fontSize:'var(--ax-text-2xs)', color:'var(--ax-text-subtle)', fontFamily:'var(--ax-font-mono)' }}>{p.key}</code>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-        </div>
+        {catalogLoading ? (
+          <div className="ax-card__body">Loading permission catalog…</div>
+        ) : permissionGroups.length === 0 ? (
+          <div className="ax-card__body" style={{ color:'var(--ax-text-subtle)' }}>No permissions are registered yet.</div>
+        ) : (
+          <div className="ax-card__body" style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(min(260px,100%),1fr))', gap:'var(--ax-space-3)' }}>
+            {permissionGroups.map((group) => (
+              <details key={group.group} style={{ border:'1px solid var(--ax-border)', borderRadius:'var(--ax-radius-md)', padding:'var(--ax-space-3)' }}>
+                <summary style={{ cursor:'pointer', color:'var(--ax-text-strong)', fontWeight:650, fontSize:'var(--ax-text-sm)' }}>
+                  {group.group}<span style={{ marginLeft:'var(--ax-space-2)', color:'var(--ax-text-muted)', fontWeight:400 }}>({group.permissions.length})</span>
+                </summary>
+                <div style={{ display:'grid', gap:'var(--ax-space-2)', marginTop:'var(--ax-space-3)' }}>
+                  {group.permissions.map((permission) => (
+                    <div key={permission.key} style={{ display:'grid', gap:2, paddingTop:'var(--ax-space-2)', borderTop:'1px solid var(--ax-border)' }}>
+                      <span style={{ fontSize:'var(--ax-text-xs)', color:'var(--ax-text)' }}>{permission.label}</span>
+                      <code style={{ overflowWrap:'anywhere', fontSize:'var(--ax-text-2xs)', color:'var(--ax-text-subtle)', fontFamily:'var(--ax-font-mono)' }}>{permission.key}</code>
+                    </div>
+                  ))}
+                </div>
+              </details>
+            ))}
+          </div>
+        )}
       </div>
+      </div>
+        </>
+      )}
     </>
   );
 }

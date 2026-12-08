@@ -5,70 +5,29 @@
  * Org user sees only items where they hold the required permission.
  * Items with no permission requirement are always visible (e.g. Dashboard).
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { slugFromPath } from '../../lib/manifest';
 import { Icon } from '../ui/Icon';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useAuthStore, getAppToken } from '../../stores/auth.store';
 import { apiClient } from '../../api/client';
+import {
+  hasSidebarMenuPermission,
+  SIDEBAR_MENU_ITEMS,
+  type ManagedSidebarMenu,
+  type SidebarMenuItem,
+} from '../../lib/sidebar-menus';
+import { listAvailableSidebarMenus } from '../../api/sidebar-menus.api';
 
 import LogoIcon from '../../image/logo.png';
 import LogoText from '../../image/logo-text.png';
 
 // ── Nav item definition ────────────────────────────────────────────────────────
-interface NavItem {
-  slug: string;           // route slug(s) to match for active state
-  to: string;             // href
-  label: string;
-  icon: string;
-  section: string;
+type NavItem = SidebarMenuItem & {
   children?: Array<{ slug: string; to: string; label: string }>;
-  /** Permission key required. undefined = always visible (admin + org user). */
-  permission?: string;
-  /** Extra slugs that also mark this item active */
-  alsoActive?: string[];
-  /** Admin-only — never shown to org users regardless of permissions */
-  adminOnly?: boolean;
-}
-
-const NAV_ITEMS: NavItem[] = [
-  // ── Always visible ──────────────────────────────────────────────────────────
-  { section: '',               slug: 'dashboard',              to: '/dashboard',              label: 'Dashboard',             icon: 'layout-dashboard' },
-
-  // ── Organisations ───────────────────────────────────────────────────────────
-  { section: 'Organisations',  slug: 'organisations/org',      to: '/organisations/org',      label: 'Org',                   icon: 'building',       permission: 'organization:read' },
-  { section: '',               slug: 'organisations/org-user', to: '/organisations/org-user', label: 'Org User',              icon: 'user',           adminOnly: true },
-
-  // ── Employees ───────────────────────────────────────────────────────────────
-  { section: 'Employees',      slug: 'employees',              to: '/employees',              label: 'Employees',             icon: 'users-group',    permission: 'employee:read' },
-
-  // ── Templates ───────────────────────────────────────────────────────────────
-  { section: 'Templates',      slug: 'templates',              to: '/templates',              label: 'Templates',             icon: 'article',        permission: 'template:read', 
-    
-  //   children: [
-  //   { slug: 'templates/custom', to: '/templates/custom', label: 'Custom template' },
-  //   { slug: 'templates/library', to: '/templates/library', label: 'Template Library' },
-  // ] 
-
-},
-
-  // ── Campaigns ───────────────────────────────────────────────────────────────
-  { section: 'Campaigns',      slug: 'api/campaigns',          to: '/api/campaigns',          label: 'Campaigns',             icon: 'article',        permission: 'campaign:read',   alsoActive: ['api/campaigns/new'] },
-  { section: '',               slug: 'tracking-events',        to: '/tracking-events',        label: 'Tracking Events',       icon: 'activity',       permission: 'campaign:read' },
-
-  // ── Reports ─────────────────────────────────────────────────────────────────
-  { section: 'Reports',        slug: 'reports',                to: '/reports',                label: 'Reports & Risk Scores', icon: 'files',          permission: 'report:read' },
-
-  // ── Training ────────────────────────────────────────────────────────────────
-  // { section: 'Training',       slug: 'training',               to: '/training',               label: 'Training & Remediation',icon: 'school',         permission: 'training:read' },
-
-  // ── Billing ─────────────────────────────────────────────────────────────────
-  { section: 'Billing',        slug: 'billing',                to: '/billing',                label: 'Billing & Plans',       icon: 'credit-card',    permission: 'plan:read' },
-
-  // ── Access Control (admin-only) ──────────────────────────────────────────────
-  { section: 'Access Control', slug: 'rbac',                   to: '/rbac',                   label: 'Roles & Permissions',   icon: 'shield-lock',    adminOnly: true },
-];
+  external?: boolean;
+};
 
 export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
   const location   = useLocation();
@@ -85,38 +44,99 @@ export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
   const userRole    = useAuthStore((s) => s.userRole);
   const permissions = useAuthStore((s) => s.permissions);
   const appToken    = useAuthStore((s) => s.appToken);
+  const [permissionRefreshFailed, setPermissionRefreshFailed] = useState(false);
+  const [configuredMenus, setConfiguredMenus] = useState<ManagedSidebarMenu[]>([]);
+  const [menuRefreshFailed, setMenuRefreshFailed] = useState(false);
+
+  const navItems = useMemo<NavItem[]>(() => [
+    ...SIDEBAR_MENU_ITEMS,
+    ...configuredMenus.map((menu) => ({
+      slug: `custom-${menu.id}`,
+      to: menu.target,
+      label: menu.label,
+      icon: menu.icon,
+      section: menu.section,
+      permission: menu.permissionKey,
+      external: menu.destinationType === 'external',
+    })),
+  ], [configuredMenus]);
+
+  useEffect(() => {
+    setConfiguredMenus([]);
+    setMenuRefreshFailed(false);
+    if (userRole === null) return;
+    let active = true;
+    listAvailableSidebarMenus()
+      .then((menus) => {
+        if (!active) return;
+        setConfiguredMenus(menus);
+        setMenuRefreshFailed(false);
+      })
+      .catch(() => {
+        if (active) setMenuRefreshFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [appToken, userRole]);
 
   // Fetch fresh permissions from the server whenever the Sidebar mounts or
   // the appToken changes. This ensures roles assigned after login are visible
   // immediately without requiring a sign-out/sign-in cycle.
   useEffect(() => {
     if (userRole !== 'org_user' || !appToken) return;
-    apiClient
-      .get<{ permissions?: string[]; user?: { permissions?: string[] } }>(
-        '/api/auth/me',
-        getAppToken,
-      )
-      .then((me) => {
-        const fresh = me.permissions ?? me.user?.permissions ?? [];
-        if (fresh.length > 0) {
-          useAuthStore.getState().setPermissions(fresh);
-        }
-      })
-      .catch(() => { /* silently keep stored permissions if endpoint fails */ });
+    let active = true;
+    const refreshPermissions = () => {
+      if (document.visibilityState === 'hidden') return;
+      void apiClient
+        .get<{ permissions?: string[]; user?: { permissions?: string[] } }>(
+          '/api/auth/me',
+          getAppToken,
+        )
+        .then((me) => {
+          if (!active) return;
+          const fresh = Array.isArray(me.permissions)
+            ? me.permissions
+            : Array.isArray(me.user?.permissions)
+              ? me.user.permissions
+              : null;
+          if (fresh) {
+            useAuthStore.getState().setPermissions(fresh);
+            setPermissionRefreshFailed(false);
+          } else {
+            setPermissionRefreshFailed(true);
+          }
+        })
+        .catch(() => {
+          if (active) setPermissionRefreshFailed(true);
+        });
+    };
+
+    refreshPermissions();
+    window.addEventListener('focus', refreshPermissions);
+    document.addEventListener('visibilitychange', refreshPermissions);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refreshPermissions);
+      document.removeEventListener('visibilitychange', refreshPermissions);
+    };
   }, [appToken, userRole]);
 
   const isAdmin = userRole === 'admin' || userRole === null; // null = not logged in, show all (guard elsewhere)
 
   /** Decide whether an item should be shown */
   function canSee(item: NavItem): boolean {
+    if (item.orgAdminOnly) {
+      return !isAdmin && permissions.includes('organization:manage');
+    }
     if (item.adminOnly) return isAdmin;
-    if (!item.permission) return true;       // always visible
+    if (!item.permission) return true;
     if (isAdmin) return true;                // admin sees everything
-    return permissions.includes(item.permission);
+    return hasSidebarMenuPermission(item.permission, permissions);
   }
 
   // Derive which sections to render (only sections that have ≥1 visible item)
-  const visibleItems = NAV_ITEMS.filter(canSee).filter((item) => {
+  const visibleItems = navItems.filter(canSee).filter((item) => {
     if (!filter.trim()) return true;
     const query = filter.toLowerCase();
     return item.label.toLowerCase().includes(query) ||
@@ -141,7 +161,7 @@ export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
     }
 
     const slugs = [item.slug, ...(item.alsoActive ?? [])];
-    const isActive = slugs.some((s) =>
+    const isActive = !item.external && slugs.some((s) =>
       s.includes('*') ? activeSlug.startsWith(s.replace('*', '')) : activeSlug === s,
     );
 
@@ -197,10 +217,25 @@ export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
       continue;
     }
 
-    rendered.push(
+    const linkClass = `ax-nav__item ax-nav__item--child${isActive ? ' ax-nav__item--active is-active' : ''}`;
+    rendered.push(item.external ? (
+      <a
+        key={item.slug}
+        className={linkClass}
+        role="treeitem"
+        aria-level={item.section ? 2 : 1}
+        href={item.to}
+        target="_blank"
+        rel="noopener noreferrer"
+        tabIndex={-1}
+      >
+        <Icon name={item.icon} className="ax-nav__icon" />
+        <span className="ax-nav__label">{item.label}</span>
+      </a>
+    ) : (
       <Link
         key={item.slug}
-        className={`ax-nav__item ax-nav__item--child${isActive ? ' ax-nav__item--active is-active' : ''}`}
+        className={linkClass}
         role="treeitem"
         aria-level={item.section ? 2 : 1}
         aria-current={isActive ? 'page' : undefined}
@@ -209,8 +244,8 @@ export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
       >
         <Icon name={item.icon} className="ax-nav__icon" />
         <span className="ax-nav__label">{item.label}</span>
-      </Link>,
-    );
+      </Link>
+    ));
   }
 
   // Dashboard always gets its own top-level style
@@ -254,9 +289,16 @@ export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
 
       {/* ===== NAV TREE ===== */}
       <nav className="ax-sidebar__nav" role="tree" aria-label="Main menu">
+        {(permissionRefreshFailed && userRole === 'org_user') || menuRefreshFailed ? (
+          <p role="status" style={{ padding:'var(--ax-space-3) var(--ax-space-4)', fontSize:'var(--ax-text-2xs)', color:'var(--ax-viz-amber)', lineHeight:1.5 }}>
+            {permissionRefreshFailed && userRole === 'org_user'
+              ? 'Sidebar access could not be refreshed. Reload the page to retry.'
+              : 'Custom sidebar menus could not be loaded. Reload the page to retry.'}
+          </p>
+        ) : null}
 
         {/* Dashboard (top-level, always visible) */}
-        {canSee(NAV_ITEMS[0]) && (
+        {canSee(navItems[0]) && (
           <Link
             className={`ax-nav__item ax-nav__item--parent${activeSlug === 'dashboard' || activeSlug === '' ? ' ax-nav__item--active is-active' : ''}`}
             role="treeitem"
@@ -271,7 +313,7 @@ export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
         )}
 
         {/* All other items (skip dashboard — index 0) */}
-        {rendered.slice(1)}
+        {visibleItems[0] === navItems[0] ? rendered.slice(1) : rendered}
 
         {/* No access message for org users with no permissions */}
         {!isAdmin && visibleItems.length <= 1 && (

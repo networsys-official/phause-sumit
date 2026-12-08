@@ -11,7 +11,7 @@
  */
 
 import { apiClient } from '../client';
-import { getAppToken } from '../../stores/auth.store';
+import { getAdminToken, getAppToken } from '../../stores/auth.store';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -24,6 +24,8 @@ export interface BillingPlan {
   features: string[];
   maxEmployees: number | null;
   maxCampaigns: number | null;
+  maxCampaignsPerDay: number | null;
+  apiQuotaMonthly: number | null;
   stripePriceId: string;
   billingCycle?: string;
   maxCampaignsPerDay?: number | null;
@@ -37,11 +39,67 @@ export interface Subscription {
   id: string;
   planId: string;
   planName: string;
-  status: 'active' | 'trialing' | 'past_due' | 'cancelled' | 'none';
+  status: 'active' | 'trialing' | 'past_due' | 'pending' | 'cancelled' | 'none';
   currentPeriodStart: string;
   currentPeriodEnd: string;
   cancelAtPeriodEnd: boolean;
-  stripeSubscriptionId: string | null;
+  gatewayProvider: PaymentProvider | null;
+  gatewaySubscriptionId: string | null;
+}
+
+export interface BillingUsage {
+  maxCampaigns: number;
+  maxCampaignsPerDay: number;
+  maxUsers: number;
+  usedCampaigns: number;
+  usedCampaignsToday: number;
+  usedUsers: number;
+  remainingCampaigns: number;
+  remainingCampaignsToday: number;
+  remainingUsers: number;
+  monthlyApiQuota: number;
+  usedApiRequests: number;
+  remainingApiRequests: number;
+}
+
+export interface BillingDetails {
+  billingName: string;
+  billingEmail: string;
+  billingAddressLine1: string;
+  billingAddressLine2: string;
+  billingCity: string;
+  billingPostalCode: string;
+  billingCountry: string;
+  taxId: string;
+}
+
+export interface PaymentMethod {
+  id: string;
+  brand: string;
+  last4: string;
+  expMonth: number | null;
+  expYear: number | null;
+  isDefault: boolean;
+}
+
+export interface PaymentMethodsResponse {
+  provider: PaymentProvider | null;
+  supported: boolean;
+  canAdd: boolean;
+  methods: PaymentMethod[];
+  message?: string;
+}
+
+export interface BillingInvoice {
+  id: string;
+  paymentId?: string;
+  date: string;
+  description: string;
+  amount: number;
+  currency: string;
+  status: string;
+  provider: string;
+  receiptUrl: string | null;
 }
 
 export interface SubscriptionUsage {
@@ -75,9 +133,12 @@ export interface CurrentSubscriptionResponse {
 export interface CheckoutSession {
   sessionId: string;
   url: string;
+  provider: PaymentProvider;
 }
 
-export type BillingPlanFormValues = Omit<BillingPlan, 'id' | 'stripePriceId'>;
+export type PaymentProvider = 'stripe' | 'razorpay' | 'paypal';
+
+export type BillingPlanFormValues = Omit<BillingPlan, 'id' | 'stripePriceId' | 'isActive'>;
 
 // ── Adapters ──────────────────────────────────────────────────────────────────
 
@@ -98,9 +159,21 @@ function adaptPlan(raw: Record<string, unknown>): BillingPlan {
     description:   String(raw.description ?? ''),
     priceMonthly:  Number(raw.priceMonthly ?? raw.price_monthly ?? raw.price ?? 0),
     priceCurrency: String(raw.priceCurrency ?? raw.price_currency ?? raw.currency ?? 'USD'),
-    features:      Array.isArray(raw.features) ? raw.features as string[] : Object.entries(features).filter(([, enabled]) => Boolean(enabled)).map(([feature]) => feature),
+    features:      Array.isArray(raw.features)
+      ? raw.features as string[]
+      : Object.entries(features)
+        .filter(([feature, enabled]) => feature !== 'apiQuotaMonthly' && enabled === true)
+        .map(([feature]) => feature),
     maxEmployees:  raw.maxEmployees != null ? Number(raw.maxEmployees) : raw.maxUsers != null ? Number(raw.maxUsers) || null : null,
     maxCampaigns:  raw.maxCampaigns != null ? Number(raw.maxCampaigns) : raw.max_campaigns != null ? Number(raw.max_campaigns) : null,
+    maxCampaignsPerDay: raw.maxCampaignsPerDay != null
+      ? Number(raw.maxCampaignsPerDay) || null
+      : raw.max_campaigns_per_day != null
+        ? Number(raw.max_campaigns_per_day) || null
+        : null,
+    apiQuotaMonthly: features.apiQuotaMonthly != null
+      ? Number(features.apiQuotaMonthly) || null
+      : null,
     stripePriceId: String(raw.gatewayPriceId ?? raw.gateway_price_id ?? raw.stripePriceId ?? raw.stripe_price_id ?? ''),
     billingCycle: raw.billingCycle == null && raw.billing_cycle == null ? undefined : String(raw.billingCycle ?? raw.billing_cycle),
     maxCampaignsPerDay: raw.maxCampaignsPerDay != null ? Number(raw.maxCampaignsPerDay) : raw.max_campaigns_per_day != null ? Number(raw.max_campaigns_per_day) : null,
@@ -120,15 +193,26 @@ function adaptSubscription(rawResponse: Record<string, unknown>): Subscription {
     id:                   String(raw.id ?? ''),
     planId:               String(raw.planId ?? raw.plan_id ?? ''),
     planName:             String((raw.plan as Record<string, unknown> | undefined)?.name ?? raw.planName ?? raw.plan_name ?? ''),
-    status:               (status === 'active' || status === 'trialing' || status === 'past_due' || status === 'cancelled' ? status : 'none') as Subscription['status'],
+    status:               (status === 'active' || status === 'trialing' || status === 'past_due' || status === 'pending' || status === 'cancelled' ? status : 'none') as Subscription['status'],
     currentPeriodStart:   String(raw.startDate ?? raw.start_date ?? raw.currentPeriodStart ?? raw.current_period_start ?? ''),
     currentPeriodEnd:     String(raw.endDate ?? raw.end_date ?? raw.currentPeriodEnd ?? raw.current_period_end ?? ''),
     cancelAtPeriodEnd:    typeof raw.cancelAtPeriodEnd === 'boolean'
       ? raw.cancelAtPeriodEnd
       : typeof raw.cancel_at_period_end === 'boolean'
         ? raw.cancel_at_period_end
-        : raw.autoRenew === false || status === 'cancelled',
-    stripeSubscriptionId: raw.gatewaySubscriptionId ? String(raw.gatewaySubscriptionId) : raw.gateway_subscription_id ? String(raw.gateway_subscription_id) : null,
+        : status === 'cancelled' ||
+          (raw.autoRenew === false &&
+            raw.gatewayProvider !== 'local' &&
+            raw.gateway_provider !== 'local' &&
+            raw.gatewaySubscriptionId != null),
+    gatewayProvider: raw.gatewayProvider === 'razorpay' || raw.gatewayProvider === 'paypal' || raw.gatewayProvider === 'stripe'
+      ? raw.gatewayProvider
+      : null,
+    gatewaySubscriptionId: raw.gatewaySubscriptionId
+      ? String(raw.gatewaySubscriptionId)
+      : raw.gateway_subscription_id
+        ? String(raw.gateway_subscription_id)
+        : null,
   };
 }
 
@@ -136,17 +220,52 @@ function adaptSubscription(rawResponse: Record<string, unknown>): Subscription {
 
 /** Create a billing plan */
 export async function createBillingPlan(values: BillingPlanFormValues): Promise<BillingPlan> {
-  const raw = await apiClient.post<Record<string, unknown>>('/api/plans', getAppToken, {
+  const raw = await apiClient.post<Record<string, unknown>>('/api/admin/plans', getAdminToken, {
     name: values.name,
     description: values.description,
     price: values.priceMonthly,
     currency: values.priceCurrency.toLowerCase(),
     billingCycle: 'MONTHLY',
     maxCampaigns: values.maxCampaigns ?? 0,
+    maxCampaignsPerDay: values.maxCampaignsPerDay ?? 0,
     maxUsers: values.maxEmployees ?? 0,
-    features: Object.fromEntries(values.features.map((feature) => [feature, true])),
+    features: {
+      ...Object.fromEntries(values.features.map((feature) => [feature, true])),
+      apiQuotaMonthly: values.apiQuotaMonthly ?? 0,
+    },
   });
   return adaptPlan(raw);
+}
+
+export async function updateBillingPlan(
+  planId: string,
+  values: BillingPlanFormValues,
+  isActive = true,
+): Promise<BillingPlan> {
+  const raw = await apiClient.patch<Record<string, unknown>>(
+    `/api/admin/plans/${encodeURIComponent(planId)}`,
+    getAdminToken,
+    {
+      name: values.name,
+      description: values.description,
+      price: values.priceMonthly,
+      currency: values.priceCurrency.toLowerCase(),
+      billingCycle: 'MONTHLY',
+      maxCampaigns: values.maxCampaigns ?? 0,
+      maxCampaignsPerDay: values.maxCampaignsPerDay ?? 0,
+      maxUsers: values.maxEmployees ?? 0,
+      features: {
+        ...Object.fromEntries(values.features.map((feature) => [feature, true])),
+        apiQuotaMonthly: values.apiQuotaMonthly ?? 0,
+      },
+      isActive,
+    },
+  );
+  return adaptPlan(raw);
+}
+
+export async function deactivateBillingPlan(planId: string): Promise<void> {
+  await apiClient.delete(`/api/admin/plans/${encodeURIComponent(planId)}`, getAdminToken);
 }
 
 /** List all billing plans */
@@ -156,15 +275,43 @@ export async function listBillingPlans(): Promise<BillingPlan[]> {
   return raw.map((r) => adaptPlan(r as Record<string, unknown>));
 }
 
-/** Create a Stripe checkout session for a given plan */
-export async function createCheckoutSession(planId: string): Promise<CheckoutSession> {
+export async function listAdminBillingPlans(): Promise<BillingPlan[]> {
+  const raw = await apiClient.get<unknown[]>('/api/admin/plans', getAdminToken);
+  if (!Array.isArray(raw)) throw new Error('The admin plans API returned an invalid response.');
+  return raw.map((r) => adaptPlan(r as Record<string, unknown>));
+}
+
+/** List the payment gateways configured by the platform. */
+export async function listPaymentGateways(): Promise<PaymentProvider[]> {
+  const raw = await apiClient.get<{ providers?: unknown }>('/api/subscriptions/gateways', getAppToken);
+  if (!Array.isArray(raw.providers)) throw new Error('The payment gateways API returned an invalid response.');
+  return raw.providers.filter(
+    (provider): provider is PaymentProvider =>
+      provider === 'stripe' || provider === 'razorpay' || provider === 'paypal',
+  );
+}
+
+/** Create a recurring checkout session for a plan using the selected gateway. */
+export async function createCheckoutSession(
+  planId: string,
+  provider: PaymentProvider,
+): Promise<CheckoutSession> {
   const raw = await apiClient.post<Record<string, unknown>>(
-    '/api/subscriptions/checkout', getAppToken, { planId },
+    '/api/subscriptions/checkout', getAppToken, { planId, provider },
   );
   return {
     sessionId: String(raw.sessionId ?? raw.session_id ?? raw.id ?? ''),
     url:       String(raw.url ?? raw.checkoutUrl ?? raw.checkout_url ?? ''),
+    provider:   (raw.provider === 'razorpay' || raw.provider === 'paypal' ? raw.provider : provider),
   };
+}
+
+export async function changeBillingPlan(planId: string): Promise<void> {
+  await apiClient.post('/api/subscriptions/change-plan', getAppToken, { planId });
+}
+
+export async function selectFreeBillingPlan(planId: string): Promise<void> {
+  await apiClient.post('/api/subscriptions/select-plan', getAppToken, { planId });
 }
 
 /** Get the current subscription for the org */
@@ -228,4 +375,56 @@ export async function cancelSubscription(subscriptionId: string): Promise<Subscr
     `/api/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`, getAppToken,
   );
   return adaptSubscription(raw);
+}
+
+export async function getBillingUsage(): Promise<BillingUsage | null> {
+  const raw = await apiClient.get<{ usage?: BillingUsage | null }>('/api/subscriptions/usage', getAppToken);
+  return raw.usage ?? null;
+}
+
+export async function getBillingDetails(): Promise<BillingDetails> {
+  return apiClient.get<BillingDetails>('/api/subscriptions/billing-details', getAppToken);
+}
+
+export async function updateBillingDetails(details: BillingDetails): Promise<BillingDetails> {
+  return apiClient.patch<BillingDetails>('/api/subscriptions/billing-details', getAppToken, details);
+}
+
+export async function getPaymentMethods(): Promise<PaymentMethodsResponse> {
+  return apiClient.get<PaymentMethodsResponse>('/api/subscriptions/payment-methods', getAppToken);
+}
+
+export async function openPaymentMethodPortal(): Promise<string> {
+  const result = await apiClient.post<{ url: string }>('/api/subscriptions/payment-methods/portal', getAppToken);
+  return result.url;
+}
+
+export async function setDefaultPaymentMethod(methodId: string): Promise<void> {
+  await apiClient.patch(
+    `/api/subscriptions/payment-methods/${encodeURIComponent(methodId)}/default`,
+    getAppToken,
+  );
+}
+
+export async function removePaymentMethod(methodId: string): Promise<void> {
+  await apiClient.delete(
+    `/api/subscriptions/payment-methods/${encodeURIComponent(methodId)}`,
+    getAppToken,
+  );
+}
+
+export async function getBillingInvoices(): Promise<BillingInvoice[]> {
+  const result = await apiClient.get<{ invoices?: BillingInvoice[] }>('/api/subscriptions/invoices', getAppToken);
+  return result.invoices ?? [];
+}
+
+export async function getBillingReceipt(paymentId: string): Promise<BillingInvoice> {
+  return apiClient.get(
+    `/api/subscriptions/invoices/${encodeURIComponent(paymentId)}/receipt`,
+    getAppToken,
+  );
+}
+
+export async function getBillingStatement(): Promise<{ filename: string; contentType: string; content: string }> {
+  return apiClient.get('/api/subscriptions/invoices/statement.csv', getAppToken);
 }

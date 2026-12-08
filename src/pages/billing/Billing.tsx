@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 import { PageHead } from '../../components/shell/PageHead';
 import {
   listBillingPlans,
+  listAdminBillingPlans,
   createBillingPlan,
   cancelSubscription,
   type BillingPlan,
@@ -552,11 +553,12 @@ export function Billing() {
 
   useEffect(() => {
     let alive = true;
+    const plansRequest = canEditPlans ? listAdminBillingPlans() : listBillingPlans();
     const subscriptionRequest = canEditPlans
       ? Promise.resolve(null)
       : apiClient.get<CurrentSubscriptionApiResponse>('/api/subscriptions/current', getAppToken);
     Promise.allSettled([
-      listBillingPlans(),
+      plansRequest,
       subscriptionRequest,
     ])
       .then(([plansResult, subscriptionResult]) => {
@@ -578,7 +580,7 @@ export function Billing() {
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [canEditPlans]);
 
   function showToast(message: string) {
     setToast(message);
@@ -597,6 +599,61 @@ export function Billing() {
     showToast(`Plan "${plan.name}" updated successfully.`);
   }
 
+  async function handleCheckout(plan: BillingPlan, provider: PaymentProvider) {
+    setCheckingOut(plan.id);
+    try {
+      const session = await createCheckoutSession(plan.id, provider);
+      if (session.url) {
+        window.location.href = session.url;
+      } else {
+        showToast(`No checkout URL returned by ${provider}.`);
+      }
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Failed to create checkout session.');
+    } finally {
+      setCheckingOut(null);
+      setSelectedPlan(null);
+    }
+  }
+
+  async function handlePlanSelection(plan: BillingPlan) {
+    if (sub?.status === 'active' && sub.gatewaySubscriptionId) {
+      if (plan.priceMonthly <= 0) {
+        showToast('Cancel the current paid subscription before moving to the Free plan.');
+        return;
+      }
+      if (sub.gatewayProvider !== 'stripe') {
+        showToast(`Plan changes for ${sub.gatewayProvider ?? 'this provider'} are not supported in-app. Contact support or manage the subscription with the provider.`);
+        return;
+      }
+      setChangingPlan(true);
+      try {
+        await changeBillingPlan(plan.id);
+        showToast('Plan change requested. Your subscription updates after Stripe confirms payment.');
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : 'Unable to change plan.');
+      } finally {
+        setChangingPlan(false);
+      }
+      return;
+    }
+
+    if (plan.priceMonthly <= 0) {
+      setChangingPlan(true);
+      try {
+        await selectFreeBillingPlan(plan.id);
+        setSub(await getCurrentSubscription());
+        showToast('Free plan selected.');
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : 'Unable to select plan.');
+      } finally {
+        setChangingPlan(false);
+      }
+      return;
+    }
+    setSelectedPlan(plan);
+  }
+
   async function handleCancel() {
     if (!window.confirm('Are you sure you want to cancel your subscription? It will remain active until the end of the billing period.')) return;
     if (!sub) return;
@@ -611,7 +668,7 @@ export function Billing() {
     } finally { setCancelling(false); }
   }
 
-  const currentPlanId = sub?.status !== 'cancelled' && sub?.status !== 'none' ? sub?.planId : null;
+  const currentPlanId = sub && ['active', 'trialing', 'past_due'].includes(sub.status) ? sub.planId : null;
 
   if (canEditPlans) {
     return (

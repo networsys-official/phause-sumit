@@ -53,13 +53,11 @@ export async function getOrganisation(orgId: string): Promise<OrganisationRecord
 
 export async function createOrganisation(values: {
   name: string;
-  verifyDomain: string[];
   region: string;
   disclaimerEnabled: boolean;
 }): Promise<OrganisationRecord> {
   const raw = await apiClient.post<Record<string, unknown>>('/api/organizations', getAppToken, {
     name:                 values.name,
-    verifiedEmailDomains: values.verifyDomain,
     region:               values.region,
     disclaimerEnabled:    values.disclaimerEnabled,
   });

@@ -1,16 +1,17 @@
 /*
  * Phause — Org Users API (Steps 2.1–2.4 from Postman).
  *
- * Super-admin routes use adminToken + x-tenant-id header.
+ * Super-admin routes use adminToken + x-tenant-id header. Tenant create/update
+ * requests use authenticated endpoints and require the matching permissions.
  * Endpoints (all under /api/admin/):
  *   GET    /api/admin/users              (x-tenant-id: orgId)
  *   POST   /api/admin/users              — create user
- *   PATCH  /api/admin/users/:id          — update role/active/consent
+ *   PATCH  /api/admin/users/:id          — update user
  *   DELETE /api/admin/users/:id          — permanently delete user (204)
  */
 
-import { API_BASE_URL, ApiError } from '../client';
-import { getAdminToken, useAuthStore } from '../../stores/auth.store';
+import { API_BASE_URL, ApiError, apiClient } from '../client';
+import { getAdminToken, getAppToken, useAuthStore } from '../../stores/auth.store';
 import type { OrgUserRecord } from '../../pages/organisations/OrgUser';
 
 const BASE = API_BASE_URL;
@@ -83,6 +84,13 @@ export async function listAllOrgUsers(): Promise<OrgUserRecord[]> {
     .filter((u) => u.active);
 }
 
+/** Fetch users in the signed-in user's own organization with the org-user permission. */
+export async function listTenantOrgUsers(): Promise<OrgUserRecord[]> {
+  const raw = await apiClient.get<unknown[]>('/api/auth/organization-users', getAppToken);
+  if (!Array.isArray(raw)) throw new Error('The organization users API returned an invalid response.');
+  return raw.map((value) => adapt(value as Record<string, unknown>));
+}
+
 export async function listOrgUsers(): Promise<OrgUserRecord[]> {
   const raw = await adminFetch<unknown[]>('GET', '/api/admin/users');
   if (!Array.isArray(raw)) throw new Error('The organization users API returned an invalid response.');
@@ -94,22 +102,35 @@ export async function listOrgUsers(): Promise<OrgUserRecord[]> {
 export async function createOrgUser(values: {
   email: string; password: string; role: string; hasConsent: boolean;
 }): Promise<OrgUserRecord> {
-  const orgId = useAuthStore.getState().orgId;
+  const { orgId, userRole } = useAuthStore.getState();
   if (!orgId) throw new Error('Select an organization before creating a user.');
-  const raw = await adminFetch<Record<string, unknown>>('POST', '/api/admin/users', {
-    orgId, ...values,
-  });
+  const raw = userRole === 'admin'
+    ? await adminFetch<Record<string, unknown>>('POST', '/api/admin/users', {
+      orgId, ...values,
+    })
+    : await apiClient.post<Record<string, unknown>>(
+      '/api/auth/users',
+      getAppToken,
+      values,
+    );
   // response wraps user under .user
   const user = (raw.user ?? raw) as Record<string, unknown>;
   return adapt({ ...user, orgId });
 }
 
 export async function updateOrgUser(userId: string, values: {
-  role: string; active: boolean; hasConsent: boolean;
+  role?: string; active: boolean; hasConsent: boolean;
 }): Promise<OrgUserRecord> {
-  const raw = await adminFetch<Record<string, unknown>>(
-    'PATCH', `/api/admin/users/${encodeURIComponent(userId)}`, values,
-  );
+  const { userRole } = useAuthStore.getState();
+  const raw = userRole === 'admin'
+    ? await adminFetch<Record<string, unknown>>(
+      'PATCH', `/api/admin/users/${encodeURIComponent(userId)}`, values,
+    )
+    : await apiClient.patch<Record<string, unknown>>(
+      `/api/auth/users/${encodeURIComponent(userId)}`,
+      getAppToken,
+      values,
+    );
   return adapt(raw.user ? (raw.user as Record<string, unknown>) : raw);
 }
 

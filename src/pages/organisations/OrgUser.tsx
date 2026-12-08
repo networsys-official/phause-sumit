@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState } from 'react';
 // import type { ReactElement } from 'react';
 import { PageHead } from '../../components/shell/PageHead';
-import { listAdminOrganizations, listAllOrgUsers, createOrgUser, updateOrgUser, deleteOrgUser } from '../../api/organisations/orgUsers.api';
+import { listAdminOrganizations, listAllOrgUsers, listTenantOrgUsers, createOrgUser, updateOrgUser, deleteOrgUser } from '../../api/organisations/orgUsers.api';
 import { useAuthStore } from '../../stores/auth.store';
 import { useApiErrorHandler } from '../../hooks/useApiErrorHandler';
 import { useToastFeedback } from '../../hooks/useToastFeedback';
@@ -64,14 +64,14 @@ interface CreateFormState {
 }
 
 interface EditFormState {
-  role: string;
+  role?: string;
   active: boolean;
   hasConsent: boolean;
 }
 
 type UserModalProps =
-  | { mode: 'create'; initial: CreateFormState; onCancel: () => void; onSubmit: (values: CreateFormState) => Promise<void> | void }
-  | { mode: 'edit'; initial: EditFormState; onCancel: () => void; onSubmit: (values: EditFormState) => Promise<void> | void };
+  | { mode: 'create'; initial: CreateFormState; allowRoleSelection?: boolean; onCancel: () => void; onSubmit: (values: CreateFormState) => Promise<void> | void }
+  | { mode: 'edit'; initial: EditFormState; canAssignRole: boolean; onCancel: () => void; onSubmit: (values: EditFormState) => Promise<void> | void };
 
 function UserModal(props: UserModalProps) {
   const { mode, onCancel } = props;
@@ -81,7 +81,7 @@ function UserModal(props: UserModalProps) {
   const [password, setPassword] = useState('');
 
   // Shared / edit-mode fields.
-  const [role, setRole] = useState(props.initial.role);
+  const [role, setRole] = useState(props.initial.role ?? 'viewer');
   const [hasConsent, setHasConsent] = useState(props.initial.hasConsent);
   const [active, setActive] = useState(props.mode === 'edit' ? props.initial.active : true);
 
@@ -98,7 +98,11 @@ function UserModal(props: UserModalProps) {
       if (props.mode === 'create') {
         await props.onSubmit({ email: email.trim(), password, role, hasConsent });
       } else {
-        await props.onSubmit({ role, active, hasConsent });
+        await props.onSubmit({
+          ...(props.canAssignRole ? { role } : {}),
+          active,
+          hasConsent,
+        });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
@@ -180,14 +184,20 @@ function UserModal(props: UserModalProps) {
               </>
             )}
 
-            <div className="ax-field">
-              <label className="ax-field__label" htmlFor="um-role">Role</label>
-              <select id="um-role" className="ax-select" value={role} onChange={(e) => setRole(e.target.value)}>
-                {ROLES.map((r) => (
-                  <option key={r.value} value={r.value}>{r.label}</option>
-                ))}
-              </select>
-            </div>
+            {(mode === 'edit' && props.canAssignRole) || (mode === 'create' && props.allowRoleSelection) ? (
+              <div className="ax-field">
+                <label className="ax-field__label" htmlFor="um-role">Role</label>
+                <select id="um-role" className="ax-select" value={role} onChange={(e) => setRole(e.target.value)}>
+                  {ROLES.map((r) => (
+                    <option key={r.value} value={r.value}>{r.label}</option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <p style={{ margin: 0, color: 'var(--ax-text-muted)', fontSize: 'var(--ax-text-xs)' }}>
+                New users will be created with the Viewer role. Role assignment requires additional permission.
+              </p>
+            )}
 
             {mode === 'edit' && (
               <div className="ax-field">
@@ -235,7 +245,16 @@ function UserModal(props: UserModalProps) {
 /* ------------------------------------------------------------------- page */
 export function OrgUser() {
   const orgId = useAuthStore((state) => state.orgId);
+  const userRole = useAuthStore((state) => state.userRole);
+  const permissions = useAuthStore((state) => state.permissions);
   const setOrgId = useAuthStore((state) => state.setOrgId);
+  const isPlatformAdmin = userRole === 'admin';
+  const canCreateOrgUser = isPlatformAdmin || permissions.includes('org-user:create');
+  const canReadOrgUsers = isPlatformAdmin || permissions.includes('org-user');
+  const canAssignUserRoles = isPlatformAdmin || (
+    userRole === 'org_admin' && permissions.includes('role:assign')
+  );
+  const canUpdateOrgUsers = isPlatformAdmin || permissions.includes('org-user:update') || canAssignUserRoles;
   const [organizations, setOrganizations] = useState<Array<{ id: string; name: string; region: string }>>([]);
   // allUsers holds the full unfiltered list fetched once on mount
   const [allUsers, setAllUsers] = useState<OrgUserRecord[]>([]);
@@ -248,19 +267,25 @@ export function OrgUser() {
   const [deleting, setDeleting] = useState(false);
   const handleApiError = useApiErrorHandler();
 
-  // Load all orgs and ALL users once on mount
+  // Platform admins see all tenants; org users with org-user permission see only their own tenant.
   useEffect(() => {
-    listAdminOrganizations().then((items) => {
-      setOrganizations(items);
-    }).catch((err: unknown) => {
-      setLoadError(handleApiError(err, 'Unable to load organizations.'));
-    });
+    if (isPlatformAdmin) {
+      listAdminOrganizations().then(setOrganizations).catch((err: unknown) => {
+        setLoadError(handleApiError(err, 'Unable to load organizations.'));
+      });
+    }
 
-    listAllOrgUsers().then(setAllUsers).catch((err: unknown) => {
+    if (!canReadOrgUsers) {
+      setAllUsers([]);
+      return;
+    }
+
+    const request = isPlatformAdmin ? listAllOrgUsers() : listTenantOrgUsers();
+    request.then(setAllUsers).catch((err: unknown) => {
       setLoadError(handleApiError(err, 'Unable to load organization users.'));
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [isPlatformAdmin, canReadOrgUsers]);
 
   // Derive the displayed list: either all users or filtered by selected org
   const users = filterOrgId
@@ -292,7 +317,7 @@ export function OrgUser() {
     }
     try {
       const created = await createOrgUser(values);
-      setAllUsers((prev) => [created, ...prev]);
+      if (canReadOrgUsers) setAllUsers((prev) => [created, ...prev]);
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : 'Unable to create organization user.');
       return;
@@ -335,17 +360,21 @@ export function OrgUser() {
     <>
       <PageHead
         title="Organisation Users"
-        subtitle="Everyone with access to this organisation."
-        actions={
+        subtitle={isPlatformAdmin
+          ? 'Manage users across your organizations.'
+          : canReadOrgUsers
+            ? 'Users in your organization.'
+            : 'Create users in your organization.'}
+        actions={canCreateOrgUser ? (
           <button type="button" className="ax-btn ax-btn--primary" onClick={() => setModal({ mode: 'create' })}>
             {ICON_PLUS}<span className="ax-btn__label">Create User</span>
           </button>
-        }
+        ) : undefined}
       />
       {loadError && <div role="alert" className="ax-alert ax-alert--danger"><p className="ax-alert__message">{loadError}</p></div>}
 
       {/* Org filter dropdown — "All organizations" is the default */}
-      <div className="ax-field" style={{ maxWidth: 420, marginBlockEnd: 'var(--ax-space-5)' }}>
+      {isPlatformAdmin && <div className="ax-field" style={{ maxWidth: 420, marginBlockEnd: 'var(--ax-space-5)' }}>
         <label className="ax-label" htmlFor="org-user-tenant">Filter by Organization</label>
         <select
           id="org-user-tenant"
@@ -360,7 +389,7 @@ export function OrgUser() {
             </option>
           ))}
         </select>
-      </div>
+      </div>}
 
       <div className="ax-dash-grid">
         <section className="ax-card ax-col--12" role="region" aria-label="Organisation Users">
@@ -368,32 +397,36 @@ export function OrgUser() {
             <div className="ax-card__titles">
               <h2 className="ax-card__title">Organisation Users</h2>
               <p className="ax-card__subtitle">
-                {filterOrgId
-                  ? `${total.toLocaleString()} user${total === 1 ? '' : 's'} in ${orgName(filterOrgId)}`
-                  : `${total.toLocaleString()} total user${total === 1 ? '' : 's'} across all organizations`}
+                {!isPlatformAdmin
+                  ? `${total.toLocaleString()} user${total === 1 ? '' : 's'} in your organization`
+                  : filterOrgId
+                    ? `${total.toLocaleString()} user${total === 1 ? '' : 's'} in ${orgName(filterOrgId)}`
+                    : `${total.toLocaleString()} total user${total === 1 ? '' : 's'} across all organizations`}
               </p>
             </div>
           </div>
 
+          {canReadOrgUsers ? (
+            <>
           <div className="ax-table-wrap">
             <table className="ax-table ax-table--hover">
               <thead className="ax-table__head">
                 <tr>
                   {/* <th className="ax-table__th" scope="col">User ID</th> */}
-                  <th className="ax-table__th" scope="col">Organization</th>
+                  {isPlatformAdmin && <th className="ax-table__th" scope="col">Organization</th>}
                   <th className="ax-table__th" scope="col">Email</th>
                   <th className="ax-table__th" scope="col">Role</th>
                   <th className="ax-table__th" scope="col">Consent</th>
-                  <th className="ax-table__th ax-table__th--num" scope="col">Actions</th>
+                  {(isPlatformAdmin || canUpdateOrgUsers) && <th className="ax-table__th ax-table__th--num" scope="col">Actions</th>}
                 </tr>
               </thead>
               <tbody>
                 {rows.map((u) => (
                   <tr key={u.id} className="ax-table__row">
                     {/* <td className="ax-table__td ax-num" style={{ fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-muted)' }}>{u.id}</td> */}
-                    <td className="ax-table__td" style={{ color: 'var(--ax-text-muted)', fontSize: 'var(--ax-text-sm)' }}>
+                    {isPlatformAdmin && <td className="ax-table__td" style={{ color: 'var(--ax-text-muted)', fontSize: 'var(--ax-text-sm)' }}>
                       {orgName(u.orgId)}
-                    </td>
+                    </td>}
                     <td className="ax-table__td" style={{ color: 'var(--ax-text-strong)' }}>{u.email}</td>
                     <td className="ax-table__td">{roleLabel(u.role)}</td>
                     <td className="ax-table__td">
@@ -401,32 +434,36 @@ export function OrgUser() {
                         <span className="ax-badge__dot" />{u.hasConsent ? 'True' : 'False'}
                       </span>
                     </td>
-                    <td className="ax-table__td ax-table__td--num">
+                    {(isPlatformAdmin || canUpdateOrgUsers) && <td className="ax-table__td ax-table__td--num">
                       <div className="ax-cluster" style={{ justifyContent: 'flex-end', gap: 'var(--ax-space-4)' }}>
-                        <button
-                          type="button"
-                          className="ax-btn ax-btn--ghost ax-btn--icon ax-btn--sm"
-                          aria-label={`Edit ${u.email}`}
-                          onClick={() => setModal({ mode: 'edit', userId: u.id })}
-                        >
-                          {ICON_EDIT}
-                        </button>
-                        <button
-                          type="button"
-                          className="ax-btn ax-btn--ghost ax-btn--icon ax-btn--sm"
-                          aria-label={`Delete ${u.email}`}
-                          onClick={() => setDeleteTarget(u)}
-                          style={{ color: 'var(--ax-danger)' }}
-                        >
-                          {ICON_DELETE}
-                        </button>
+                        {canUpdateOrgUsers && (
+                          <button
+                            type="button"
+                            className="ax-btn ax-btn--ghost ax-btn--icon ax-btn--sm"
+                            aria-label={`Edit ${u.email}`}
+                            onClick={() => setModal({ mode: 'edit', userId: u.id })}
+                          >
+                            {ICON_EDIT}
+                          </button>
+                        )}
+                        {isPlatformAdmin && (
+                          <button
+                            type="button"
+                            className="ax-btn ax-btn--ghost ax-btn--icon ax-btn--sm"
+                            aria-label={`Delete ${u.email}`}
+                            onClick={() => setDeleteTarget(u)}
+                            style={{ color: 'var(--ax-danger)' }}
+                          >
+                            {ICON_DELETE}
+                          </button>
+                        )}
                       </div>
-                    </td>
+                    </td>}
                   </tr>
                 ))}
                 {rows.length === 0 && (
                   <tr>
-                    <td className="ax-table__td" colSpan={6} style={{ textAlign: 'center', color: 'var(--ax-text-subtle)', padding: 'var(--ax-space-6)' }}>
+                    <td className="ax-table__td" colSpan={isPlatformAdmin ? 5 : canUpdateOrgUsers ? 4 : 3} style={{ textAlign: 'center', color: 'var(--ax-text-subtle)', padding: 'var(--ax-space-6)' }}>
                       {allUsers.length === 0 ? 'No users yet.' : 'No users match the selected organization.'}
                     </td>
                   </tr>
@@ -451,28 +488,36 @@ export function OrgUser() {
               </button>
             </div>
           </div>
+            </>
+          ) : (
+            <div className="ax-card__body" role="note" style={{ color: 'var(--ax-text-muted)' }}>
+              You can create users, but need the <code>org-user</code> permission to view the existing user list.
+            </div>
+          )}
         </section>
       </div>
 
-      {modal?.mode === 'create' && (
+      {canCreateOrgUser && modal?.mode === 'create' && (
         <UserModal
           mode="create"
-          initial={{ email: '', password: '', role: ROLES[0].value, hasConsent: true }}
+          initial={{ email: '', password: '', role: isPlatformAdmin ? ROLES[0].value : 'viewer', hasConsent: true }}
+          allowRoleSelection={isPlatformAdmin}
           onCancel={() => setModal(null)}
           onSubmit={createUser}
         />
       )}
 
-      {modal?.mode === 'edit' && editingUser && (
+      {canUpdateOrgUsers && modal?.mode === 'edit' && editingUser && (
         <UserModal
           mode="edit"
           initial={{ role: editingUser.role, active: editingUser.active, hasConsent: editingUser.hasConsent }}
+          canAssignRole={canAssignUserRoles}
           onCancel={() => setModal(null)}
           onSubmit={(values) => saveEdit(editingUser.id, values)}
         />
       )}
 
-      {deleteTarget && (
+      {isPlatformAdmin && deleteTarget && (
         <div
           role="presentation"
           onMouseDown={(e) => { if (e.target === e.currentTarget && !deleting) setDeleteTarget(null); }}
