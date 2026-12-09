@@ -59,22 +59,6 @@ export async function refreshToken(): Promise<RefreshResponse> {
   return res.json() as Promise<RefreshResponse>;
 }
 
-<<<<<<< HEAD
-export async function revokeAuthSession(accessToken: string): Promise<void> {
-  const res = await fetch(`${API_BASE_URL}/api/auth/logout`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-    },
-  });
-
-  if (!res.ok && res.status !== 401) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(
-      (body as { message?: string }).message ??
-        `Logout could not be confirmed (${res.status}).`,
-    );
-=======
 /** Revoke the current session when possible, then always clear local auth and redirect. */
 export async function logoutUser(): Promise<void> {
   const { appToken, adminToken, userRole } = useAuthStore.getState();
@@ -100,6 +84,5 @@ export async function logoutUser(): Promise<void> {
   } finally {
     useAuthStore.getState().clearAll();
     window.location.replace(LOGIN_URL);
->>>>>>> 76a1b3b53679f3b50052d4cc0d1afc9d36743502
   }
 }

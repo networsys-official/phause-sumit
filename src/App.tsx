@@ -22,7 +22,8 @@ import { Layout } from './components/shell/Layout';
 import { AppLayout } from './components/shell/AppLayout';
 import { CustomizerProvider } from './context/CustomizerContext';
 import { DocumentTitle } from './hooks/useDocumentTitle';
-import { getAppToken, useAuthStore } from './stores/auth.store';
+import { useAuthSync } from './hooks/useAuthSync';
+import { useAuthStore } from './stores/auth.store';
 import { hasSidebarMenuPermission, MENU_PERMISSIONS } from './lib/sidebar-menus';
 import { toast, Toaster } from 'sonner';
 import { getToastMessage } from './hooks/useToastFeedback';
@@ -591,6 +592,8 @@ function AuthSessionMonitor() {
 }
 
 export function App() {
+  useAuthSync();
+
   return (
     <CustomizerProvider>
       <ToastEventBridge />
@@ -637,10 +640,10 @@ export function App() {
             <Route path="organisations/org-user" element={guardedWrap(OrganisationsOrgUser, MENU_PERMISSIONS.orgUsers)} />
             <Route path="employees" element={guardedWrap(Employees, MENU_PERMISSIONS.employees)} />
             <Route path="templates/*" element={guardedWrap(Templates, MENU_PERMISSIONS.templates)} />
-            <Route path="api/campaigns" element={guardedWrap(CampaignList, MENU_PERMISSIONS.campaigns)} />
-            <Route path="api/campaigns/new" element={guardedWrap(CampaignCreate, 'campaign:create')} />
-            <Route path="api/campaigns/:campaignId" element={guardedWrap(CampaignDetails, MENU_PERMISSIONS.campaigns)} />
-            <Route path="api/campaigns/:campaignId/tracking-events" element={guardedWrap(TrackingEvents, MENU_PERMISSIONS.campaigns)} />
+            <Route path="campaigns" element={guardedWrap(CampaignList, MENU_PERMISSIONS.campaigns)} />
+            <Route path="campaigns/new" element={guardedWrap(CampaignCreate, 'campaign:create')} />
+            <Route path="campaigns/:campaignId" element={guardedWrap(CampaignDetails, MENU_PERMISSIONS.campaigns)} />
+            <Route path="campaigns/:campaignId/tracking-events" element={guardedWrap(TrackingEvents, MENU_PERMISSIONS.campaigns)} />
             <Route path="tracking-events" element={guardedWrap(TrackingEventsIndex, MENU_PERMISSIONS.campaigns)} />
             <Route path="reports" element={guardedWrap(Reports, MENU_PERMISSIONS.reports)} />
             <Route path="training" element={guardedWrap(Training, MENU_PERMISSIONS.training)} />
