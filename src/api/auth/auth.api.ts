@@ -9,7 +9,7 @@
 import { API_BASE_URL } from '../client';
 import { getRefreshToken, useAuthStore } from '../../stores/auth.store';
 
-const LOGIN_URL = 'https://phause.webandappdevelopmenttech.com/login';
+const LOGIN_URL = 'https://phause.webandappdevelopmenttech.com/';
 
 export interface RefreshResponse {
   accessToken: string;
