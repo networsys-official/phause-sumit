@@ -1,9 +1,9 @@
 /*
- * Phause — Logout / signed-out screen (route "pages/logout").
+ * Phause — Logout route.
  *
- * On mount: clears the auth store (both tokens, role, permissions).
- * Auto-redirects to the public frontend after 5 seconds (cancellable).
+ * Reuses the same API-backed logout handler as the header action.
  */
+<<<<<<< HEAD
 import { useEffect, useRef, useState } from 'react';
 import { useAuthStore } from '../../stores/auth.store';
 import { revokeAuthSession } from '../../api/auth/auth.api';
@@ -168,6 +168,20 @@ export function Logout() {
 
       </div>
     </div>
+=======
+import { useEffect } from 'react';
+import { logoutUser } from '../../api/auth/auth.api';
+
+export function Logout() {
+  useEffect(() => {
+    void logoutUser();
+  }, []);
+
+  return (
+    <main style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: 'var(--ax-canvas)', color: 'var(--ax-text-strong)' }}>
+      <p role="status" aria-live="polite">Signing out…</p>
+    </main>
+>>>>>>> 76a1b3b53679f3b50052d4cc0d1afc9d36743502
   );
 }
 

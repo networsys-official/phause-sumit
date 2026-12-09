@@ -11,6 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { logoutUser } from '../../api/auth/auth.api';
 import { Dropdown } from '../ui/Dropdown';
 import { useCustomizer } from '../../context/CustomizerContext';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
@@ -19,7 +20,7 @@ import { revokeAuthSession } from '../../api/auth/auth.api';
 import { toast } from 'sonner';
 import KnowledgeBaseDropdown from './KnowledgeBaseDropdown';
 
-const MARKETING_HOME = 'https://phause.webandappdevelopmenttech.com/';
+const LOGIN_URL = 'https://phause.webandappdevelopmenttech.com/login';
 
 const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL ||
@@ -355,7 +356,6 @@ export function HeaderUtils({
   const appToken = useAuthStore((s) => s.appToken);
   const adminToken = useAuthStore((s) => s.adminToken);
   const userRole = useAuthStore((s) => s.userRole);
-  const clearAll = useAuthStore((s) => s.clearAll);
 
   const token = appToken || adminToken;
 
@@ -1213,10 +1213,11 @@ export function HeaderUtils({
         <a
           className="ax-dropdown__item ax-dropdown__item--danger"
           role="menuitem"
-          href={MARKETING_HOME}
+          href={LOGIN_URL}
           onClick={(event) => {
             event.preventDefault();
-            void handleLogout();
+            clearAll();
+            window.location.replace(MARKETING_HOME);
           }}
         >
           Log Out

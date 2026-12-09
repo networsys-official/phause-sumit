@@ -84,11 +84,21 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ permissions });
   },
   clearAll: () => {
-    [SS_ADMIN, SS_APP, SS_REFRESH, SS_ORG, SS_ROLE, SS_PERMISSIONS].forEach((k) =>
-      sessionStorage.removeItem(k),
-    );
-    set({ adminToken: null, appToken: null, refreshToken: null, orgId: null, userRole: null, permissions: [] });
-  },
+  console.trace('[AUTH DEBUG] clearAll() was called');
+
+  [SS_ADMIN, SS_APP, SS_REFRESH, SS_ORG, SS_ROLE, SS_PERMISSIONS].forEach((key) =>
+    sessionStorage.removeItem(key),
+  );
+
+  set({
+    adminToken: null,
+    appToken: null,
+    refreshToken: null,
+    orgId: null,
+    userRole: null,
+    permissions: [],
+  });
+},
 }));
 
 /** Getters for use outside React components (e.g. in API modules). */

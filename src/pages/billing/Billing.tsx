@@ -12,13 +12,14 @@ import {
   listBillingPlans,
   listAdminBillingPlans,
   createBillingPlan,
+  deleteBillingPlan,
   cancelSubscription,
   type BillingPlan,
 } from '../../api/billing/billing.api';
 import { apiClient, ApiError } from '../../api/client';
 import { useApiErrorHandler } from '../../hooks/useApiErrorHandler';
 import { useAuthStore, getAppToken, getAdminToken } from '../../stores/auth.store';
-import { ShieldCheck } from 'lucide-react';
+import { ShieldCheck, Trash2 } from 'lucide-react';
 import { useToastFeedback } from '../../hooks/useToastFeedback';
 
 
@@ -401,15 +402,23 @@ function FeatureValueView({ value }: { value: FeatureValue }) {
   return <strong style={{ fontSize: 'var(--ax-text-sm)', color: 'var(--ax-text-strong)' }}>{value}</strong>;
 }
 
-function PlanCard({ plan, isCurrent, onEdit, canEdit }: {
-  plan: AdminPlan; isCurrent: boolean; onEdit: (plan: AdminPlan) => void; canEdit: boolean;
+function PlanCard({ plan, isCurrent, onEdit, onDelete, canEdit, deleting }: {
+  plan: AdminPlan;
+  isCurrent: boolean;
+  onEdit: (plan: AdminPlan) => void;
+  onDelete: (plan: AdminPlan) => void;
+  canEdit: boolean;
+  deleting: boolean;
 }) {
   const features = toFeatureObject(plan.features);
   const entries = Object.entries(features);
   const currencySymbol: Record<string, string> = { USD: '$', EUR: '€', GBP: '£', INR: '₹', CHF: 'CHF ' };
   return (
     <article className="ax-card" style={{ position: 'relative', display: 'flex', flexDirection: 'column', border: isCurrent ? '2px solid var(--ax-accent)' : undefined, opacity: plan.isActive ? 1 : .72, transition: 'transform .2s ease, box-shadow .2s ease' }}>
-      {canEdit && <button type="button" onClick={() => onEdit(plan)} title={`Edit ${plan.name}`} aria-label={`Edit ${plan.name}`} style={{ position: 'absolute', top: 12, right: 12, zIndex: 2, display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 9px', borderRadius: 8, border: '1px solid var(--ax-border)', background: 'var(--ax-surface-raised)', color: 'var(--ax-text-muted)', cursor: 'pointer', fontSize: 12, boxShadow: 'var(--ax-shadow-sm)' }}>{IC_EDIT}<span>Edit</span></button>}
+      {canEdit && <div style={{ position: 'absolute', top: 12, right: 12, zIndex: 2, display: 'flex', gap: 6 }}>
+        <button type="button" onClick={() => onEdit(plan)} title={`Edit ${plan.name}`} aria-label={`Edit ${plan.name}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 9px', borderRadius: 8, border: '1px solid var(--ax-border)', background: 'var(--ax-surface-raised)', color: 'var(--ax-text-muted)', cursor: 'pointer', fontSize: 12, boxShadow: 'var(--ax-shadow-sm)' }}>{IC_EDIT}<span>Edit</span></button>
+        <button type="button" onClick={() => onDelete(plan)} title={`Delete ${plan.name}`} aria-label={`Delete ${plan.name}`} disabled={deleting} className="ax-btn ax-btn--danger ax-btn--icon ax-btn--sm"><Trash2 size={15} aria-hidden="true" /></button>
+      </div>}
       {isCurrent && <span style={{ position: 'absolute', top: -11, left: '50%', transform: 'translateX(-50%)', background: 'var(--ax-accent)', color: 'var(--ax-on-accent)', fontSize: 'var(--ax-text-xs)', fontWeight: 700, padding: '3px 11px', borderRadius: 99, whiteSpace: 'nowrap' }}>Current plan</span>}
       <div className="ax-card__body" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 'var(--ax-space-4)', paddingTop: canEdit ? 48 : undefined }}>
         <div style={{ paddingRight: canEdit ? 38 : 0 }}>
@@ -519,21 +528,7 @@ function SubscriptionCard({ sub, onCancel, cancelling }: {
           )}
         </section> */}
 
-        {/* <section>
-          <h3 style={{ margin: '0 0 12px', fontSize: 'var(--ax-text-md)', color: 'var(--ax-text-strong)' }}>Included Features</h3>
-          {Object.keys(plan.features || {}).length === 0 ? (
-            <p style={{ color: 'var(--ax-text-muted)', fontSize: 'var(--ax-text-sm)' }}>No feature details are available for this plan.</p>
-          ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 10 }}>
-              {Object.entries(plan.features || {}).map(([key, value]) => (
-                <div key={key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '9px 12px', borderRadius: 8, background: 'var(--ax-surface-subtle)' }}>
-                  <span style={{ fontSize: 'var(--ax-text-sm)', color: 'var(--ax-text)' }}>{featureLabel(key)}</span>
-                  <FeatureValueView value={value} />
-                </div>
-              ))}
-            </div>
-          )}
-        </section> */}
+        {/* <secntion> */}
       </div>
 
       {/* {sub.status === 'active' && !sub.cancelAtPeriodEnd && (
@@ -560,6 +555,8 @@ export function Billing() {
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [editingPlan, setEditingPlan] = useState<AdminPlan | null>(null);
+  const [planToDelete, setPlanToDelete] = useState<AdminPlan | null>(null);
+  const [deletingPlanId, setDeletingPlanId] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [toast, setToast] = useToastFeedback('', 'auto');
   const [loadError, setLoadError] = useToastFeedback('', 'error');
@@ -611,6 +608,23 @@ export function Billing() {
     setPlans((current) => current.map((item) => item.id === plan.id ? plan : item));
     setEditingPlan(null);
     showToast(`Plan "${plan.name}" updated successfully.`);
+  }
+
+  async function handleDeletePlan() {
+    if (!planToDelete || deletingPlanId) return;
+    const plan = planToDelete;
+    setDeletingPlanId(plan.id);
+    try {
+      await deleteBillingPlan(plan.id);
+      setPlans((current) => current.filter((item) => item.id !== plan.id));
+      setPlanToDelete(null);
+      showToast(`Plan "${plan.name}" deleted successfully.`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to delete the plan.';
+      showToast(`Unable to delete plan "${plan.name}": ${message}`);
+    } finally {
+      setDeletingPlanId(null);
+    }
   }
 
   async function handleCheckout(plan: BillingPlan, provider: PaymentProvider) {
@@ -689,6 +703,21 @@ export function Billing() {
       <>
         {showCreate && <CreatePlanModal onClose={() => setShowCreate(false)} onSave={onPlanCreated} />}
         {editingPlan && <PlanEditorModal plan={editingPlan} onClose={() => setEditingPlan(null)} onSaved={onPlanUpdated} />}
+        {planToDelete && <ModalShell
+          title="Delete subscription plan?"
+          onClose={() => { if (!deletingPlanId) setPlanToDelete(null); }}
+          footer={<>
+            <button type="button" className="ax-btn ax-btn--secondary" onClick={() => setPlanToDelete(null)} disabled={Boolean(deletingPlanId)}>Cancel</button>
+            <button type="button" className={`ax-btn ax-btn--danger${deletingPlanId ? ' is-loading' : ''}`} onClick={() => void handleDeletePlan()} disabled={Boolean(deletingPlanId)}>
+              <span className="ax-btn__spinner" aria-hidden="true" />
+              <span className="ax-btn__label">{deletingPlanId ? 'Deleting…' : 'Delete plan'}</span>
+            </button>
+          </>}
+        >
+          <p style={{ margin: 0, color: 'var(--ax-text-muted)' }}>
+            Delete <strong>{planToDelete.name}</strong>? This action cannot be undone.
+          </p>
+        </ModalShell>}
         {toast && <div role="status" aria-live="polite" style={{ position: 'fixed', bottom: 'var(--ax-space-6)', right: 'var(--ax-space-6)', zIndex: 2000, background: 'var(--ax-surface-raised)', border: '1px solid var(--ax-border)', borderRadius: 'var(--ax-radius-lg)', padding: 'var(--ax-space-3) var(--ax-space-5)', boxShadow: 'var(--ax-shadow-lg)', fontSize: 'var(--ax-text-sm)', color: 'var(--ax-text-strong)' }}>{toast}</div>}
         <PageHead
           title="Billing & Plans"
@@ -723,7 +752,7 @@ export function Billing() {
             : plans.length === 0
               ? <div className="ax-card"><div className="ax-card__body" style={{ padding: 'var(--ax-space-8)', textAlign: 'center', color: 'var(--ax-text-muted)' }}>No subscription plans are available yet. Create a plan to get started.</div></div>
               : <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(280px,1fr))', gap: 'var(--ax-space-5)', paddingTop: 'var(--ax-space-3)' }}>
-                  {plans.map((plan) => <PlanCard key={plan.id} plan={plan} isCurrent={false} canEdit onEdit={setEditingPlan} />)}
+                  {plans.map((plan) => <PlanCard key={plan.id} plan={plan} isCurrent={false} canEdit onEdit={setEditingPlan} onDelete={setPlanToDelete} deleting={deletingPlanId === plan.id} />)}
                 </div>}
         </section>
       </>
@@ -744,7 +773,7 @@ export function Billing() {
     </div>
     {loading ? <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(280px,1fr))', gap: 'var(--ax-space-5)' }}>{Array.from({ length: 3 }).map((_, i) => <div key={i} className="ax-skeleton" style={{ height: 390, borderRadius: 'var(--ax-radius-xl)' }} />)}</div>
       : plans.length === 0 ? <div className="ax-card"><div className="ax-card__body" style={{ textAlign: 'center', padding: 'var(--ax-space-10)', color: 'var(--ax-text-subtle)' }}>No plans are available yet.</div></div>
-      : <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(280px,1fr))', gap: 'var(--ax-space-5)', paddingTop: 'var(--ax-space-4)' }}>{plans.map((plan) => <PlanCard key={plan.id} plan={plan} isCurrent={plan.id === currentPlanId} canEdit={canEditPlans} onEdit={setEditingPlan} />)}</div>}
+      : <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(280px,1fr))', gap: 'var(--ax-space-5)', paddingTop: 'var(--ax-space-4)' }}>{plans.map((plan) => <PlanCard key={plan.id} plan={plan} isCurrent={plan.id === currentPlanId} canEdit={canEditPlans} onEdit={setEditingPlan} onDelete={setPlanToDelete} deleting={deletingPlanId === plan.id} />)}</div>}
   </>;
 }
 

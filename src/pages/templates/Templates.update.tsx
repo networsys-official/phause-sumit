@@ -599,7 +599,7 @@ export function Templates() {
   const useTemplateInCampaign = async (template: PhishingTemplate) => {
     setLoadError('');
     try {
-      navigate(`/api/campaigns/new?templateId=${encodeURIComponent(template.id)}`);
+      navigate(`/campaigns/new?templateId=${encodeURIComponent(template.id)}`);
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : 'Unable to use this template for a campaign.');
     }

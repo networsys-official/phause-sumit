@@ -5,6 +5,7 @@
  * Endpoints:
  *   POST   /api/plans                             — Create plan
  *   GET    /api/plans                             — List plans
+ *   DELETE /api/plans/:id                         — Delete plan
  *   POST   /api/subscriptions/checkout            — Create Stripe checkout session
  *   GET    /api/subscriptions/current             — Get current subscription
  *   POST   /api/subscriptions/:id/cancel          — Cancel subscription
@@ -264,13 +265,13 @@ export async function updateBillingPlan(
   return adaptPlan(raw);
 }
 
-export async function deactivateBillingPlan(planId: string): Promise<void> {
+export async function deleteBillingPlan(planId: string): Promise<void> {
   await apiClient.delete(`/api/admin/plans/${encodeURIComponent(planId)}`, getAdminToken);
 }
 
 /** List all billing plans */
 export async function listBillingPlans(): Promise<BillingPlan[]> {
-  const raw = await apiClient.get<unknown[]>('/api/plans', getAppToken);
+  const raw = await apiClient.get<unknown[]>('/api/admin/plans', getAppToken);
   if (!Array.isArray(raw)) throw new Error('The plans API returned an invalid response.');
   return raw.map((r) => adaptPlan(r as Record<string, unknown>));
 }
