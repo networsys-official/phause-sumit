@@ -17,15 +17,16 @@
  * page by dropping its component in src/pages/** and adding one map entry.
  */
 import { lazy, Suspense, useEffect, type ReactElement } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { Layout } from './components/shell/Layout';
 import { AppLayout } from './components/shell/AppLayout';
 import { CustomizerProvider } from './context/CustomizerContext';
 import { DocumentTitle } from './hooks/useDocumentTitle';
-import { useAuthStore } from './stores/auth.store';
+import { getAppToken, useAuthStore } from './stores/auth.store';
 import { hasSidebarMenuPermission, MENU_PERMISSIONS } from './lib/sidebar-menus';
 import { toast, Toaster } from 'sonner';
 import { getToastMessage } from './hooks/useToastFeedback';
+import { apiClient, ApiError } from './api/client';
 
 type PageComponent = ReturnType<typeof lazy>;
 
@@ -545,6 +546,50 @@ function ToastEventBridge() {
   return null;
 }
 
+function AuthSessionMonitor() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    let checking = false;
+    let active = true;
+
+    const checkSession = async () => {
+      const { appToken, userRole } = useAuthStore.getState();
+      if (!active || checking || userRole !== 'org_user' || !appToken) return;
+      checking = true;
+      try {
+        await apiClient.get('/api/auth/session', getAppToken);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+          useAuthStore.getState().clearAll();
+          navigate('/auth/sign-in-org', { replace: true });
+        } else {
+          console.error('Unable to verify the current login session.', error);
+        }
+      } finally {
+        checking = false;
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void checkSession();
+    };
+
+    void checkSession();
+    const timer = window.setInterval(() => void checkSession(), 10_000);
+    window.addEventListener('focus', checkSession);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', checkSession);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [navigate]);
+
+  return null;
+}
+
 export function App() {
   return (
     <CustomizerProvider>
@@ -567,6 +612,7 @@ export function App() {
         }}
       />
       <BrowserRouter>
+        <AuthSessionMonitor />
         <DocumentTitle />
         <Routes>
           {/* Standalone (no app shell) */}

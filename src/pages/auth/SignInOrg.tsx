@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   AuthStandalone, OffappTools, BrandInline, EYE, EYE_OFF,
 } from './authShared';
@@ -25,7 +25,6 @@ export function SignInOrg() {
   const [passErr, setPassErr] = useToastFeedback('', 'error');
   const [error, setError] = useToastFeedback('', 'error');
   const [loading, setLoading] = useState(false);
-  const navigate = useNavigate();
   const setAppToken = useAuthStore((s) => s.setAppToken);
   const setRefreshToken = useAuthStore((s) => s.setRefreshToken);
 
@@ -145,7 +144,10 @@ export function SignInOrg() {
         }
       }
 
-      navigate('/', { replace: true });
+      const websiteUrl = new URL('https://phause.webandappdevelopmenttech.com/');
+      const handoff = new URLSearchParams({ access_token: token });
+      websiteUrl.hash = handoff.toString();
+      window.location.assign(websiteUrl.toString());
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setError('Incorrect email or password. Please try again.');

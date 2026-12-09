@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useAuthStore } from '../../stores/auth.store';
+import { revokeAuthSession } from '../../api/auth/auth.api';
 import { BrandInline } from '../auth/authShared';
 
 const MARKETING_HOME = 'https://phause.webandappdevelopmenttech.com/';
@@ -14,23 +15,45 @@ const COUNTDOWN  = 5;
 export function Logout() {
   const [seconds, setSeconds]   = useState(COUNTDOWN);
   const [cancelled, setCancelled] = useState(false);
+  const [logoutReady, setLogoutReady] = useState(false);
+  const [logoutWarning, setLogoutWarning] = useState('');
   const cancelledRef = useRef(false);
 
   // grab display info BEFORE clearing
   const userRole  = useAuthStore((s) => s.userRole);
   const clearAll  = useAuthStore((s) => s.clearAll);
+  const appToken = useAuthStore((s) => s.appToken);
 
   const roleLabel = userRole === 'admin' ? 'Super Admin' : userRole === 'org_user' ? 'Org User' : 'User';
   const roleColor = userRole === 'admin' ? 'var(--ax-accent)' : 'var(--ax-viz-emerald)';
 
-  // clear session on mount
+  // Revoke the shared backend session before clearing local credentials.
   useEffect(() => {
-    clearAll();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    let active = true;
+    const logout = async () => {
+      try {
+        if (userRole === 'org_user' && appToken) {
+          await revokeAuthSession(appToken);
+        }
+      } catch (error) {
+        console.error('Could not revoke the server session during logout.', error);
+        if (active) {
+          setLogoutWarning('The server could not confirm logout. Your local session was cleared.');
+        }
+      } finally {
+        clearAll();
+        if (active) setLogoutReady(true);
+      }
+    };
+    void logout();
+    return () => {
+      active = false;
+    };
+  }, [appToken, clearAll, userRole]);
 
   // countdown
   useEffect(() => {
+    if (!logoutReady) return;
     const timer = window.setInterval(() => {
       if (cancelledRef.current) return;
       setSeconds((s) => {
@@ -43,7 +66,7 @@ export function Logout() {
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [logoutReady]);
 
   const cancel = () => { cancelledRef.current = true; setCancelled(true); };
 
@@ -75,6 +98,12 @@ export function Logout() {
                 Your session has ended securely. Sign back in to return to your workspace.
               </p>
             </div>
+
+            {logoutWarning && (
+              <p role="alert" style={{ margin: 0, color: 'var(--ax-danger-500)', fontSize: 'var(--ax-text-sm)' }}>
+                {logoutWarning}
+              </p>
+            )}
 
             {/* role chip */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ax-space-3)', padding: 'var(--ax-space-3) var(--ax-space-4)', width: '100%', background: 'var(--ax-surface-subtle)', border: '1px solid var(--ax-border)', borderRadius: 'var(--ax-radius-md)', textAlign: 'start' }}>

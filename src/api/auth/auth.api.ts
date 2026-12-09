@@ -56,3 +56,20 @@ export async function refreshToken(): Promise<RefreshResponse> {
 
   return res.json() as Promise<RefreshResponse>;
 }
+
+export async function revokeAuthSession(accessToken: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/auth/logout`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+
+  if (!res.ok && res.status !== 401) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(
+      (body as { message?: string }).message ??
+        `Logout could not be confirmed (${res.status}).`,
+    );
+  }
+}
