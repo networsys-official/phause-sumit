@@ -22,6 +22,7 @@ import { Layout } from './components/shell/Layout';
 import { AppLayout } from './components/shell/AppLayout';
 import { CustomizerProvider } from './context/CustomizerContext';
 import { DocumentTitle } from './hooks/useDocumentTitle';
+import { useAuthSync } from './hooks/useAuthSync';
 import { useAuthStore } from './stores/auth.store';
 import { hasSidebarMenuPermission, MENU_PERMISSIONS } from './lib/sidebar-menus';
 import { toast, Toaster } from 'sonner';
@@ -546,6 +547,8 @@ function ToastEventBridge() {
 }
 
 export function App() {
+  useAuthSync();
+
   return (
     <CustomizerProvider>
       <ToastEventBridge />
