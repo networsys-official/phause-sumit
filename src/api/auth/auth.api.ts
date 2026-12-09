@@ -7,7 +7,9 @@
  */
 
 import { API_BASE_URL } from '../client';
-import { getRefreshToken } from '../../stores/auth.store';
+import { getRefreshToken, useAuthStore } from '../../stores/auth.store';
+
+const LOGIN_URL = 'https://phause.webandappdevelopmenttech.com/login';
 
 export interface RefreshResponse {
   accessToken: string;
@@ -55,4 +57,32 @@ export async function refreshToken(): Promise<RefreshResponse> {
   }
 
   return res.json() as Promise<RefreshResponse>;
+}
+
+/** Revoke the current session when possible, then always clear local auth and redirect. */
+export async function logoutUser(): Promise<void> {
+  const { appToken, adminToken, userRole } = useAuthStore.getState();
+  const token = userRole === 'admin' ? adminToken : appToken ?? adminToken;
+
+  try {
+    if (token) {
+      const response = await fetch(`${API_BASE_URL}/api/auth/logout`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({}),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Logout request failed with status ${response.status}.`);
+      }
+    }
+  } catch (error) {
+    console.error('Logout API error:', error);
+  } finally {
+    useAuthStore.getState().clearAll();
+    window.location.replace(LOGIN_URL);
+  }
 }
