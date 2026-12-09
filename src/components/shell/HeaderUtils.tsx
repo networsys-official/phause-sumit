@@ -16,8 +16,6 @@ import { Dropdown } from '../ui/Dropdown';
 import { useCustomizer } from '../../context/CustomizerContext';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useAuthStore } from '../../stores/auth.store';
-import { revokeAuthSession } from '../../api/auth/auth.api';
-import { toast } from 'sonner';
 import KnowledgeBaseDropdown from './KnowledgeBaseDropdown';
 
 const LOGIN_URL = 'https://phause.webandappdevelopmenttech.com/login';
@@ -359,19 +357,8 @@ export function HeaderUtils({
 
   const token = appToken || adminToken;
 
-  const handleLogout = async () => {
-    const current = useAuthStore.getState();
-    try {
-      if (current.userRole === 'org_user' && current.appToken) {
-        await revokeAuthSession(current.appToken);
-      }
-    } catch (error) {
-      console.error('Could not revoke the server session during logout.', error);
-      toast.error('The server could not confirm logout. Your local session was cleared.');
-    } finally {
-      clearAll();
-      window.location.replace(MARKETING_HOME);
-    }
+  const handleLogout = () => {
+    void logoutUser();
   };
 
   const canManage = useMemo(
@@ -1216,8 +1203,7 @@ export function HeaderUtils({
           href={LOGIN_URL}
           onClick={(event) => {
             event.preventDefault();
-            clearAll();
-            window.location.replace(MARKETING_HOME);
+            handleLogout();
           }}
         >
           Log Out
