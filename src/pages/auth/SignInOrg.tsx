@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   AuthStandalone, OffappTools, BrandInline, EYE, EYE_OFF,
 } from './authShared';
-import { useAuthStore } from '../../stores/auth.store';
+import { getRefreshToken, useAuthStore } from '../../stores/auth.store';
 import { apiClient, ApiError } from '../../api/client';
 import { useToastFeedback } from '../../hooks/useToastFeedback';
 
@@ -146,6 +146,8 @@ export function SignInOrg() {
 
       const websiteUrl = new URL('https://phause.webandappdevelopmenttech.com/');
       const handoff = new URLSearchParams({ access_token: token });
+      const refreshToken = getRefreshToken();
+      if (refreshToken) handoff.set('refresh_token', refreshToken);
       websiteUrl.hash = handoff.toString();
       window.location.assign(websiteUrl.toString());
     } catch (err) {
