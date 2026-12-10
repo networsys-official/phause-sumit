@@ -271,7 +271,7 @@ export async function deleteBillingPlan(planId: string): Promise<void> {
 
 /** List all billing plans */
 export async function listBillingPlans(): Promise<BillingPlan[]> {
-  const raw = await apiClient.get<unknown[]>('/api/admin/plans', getAppToken);
+  const raw = await apiClient.get<unknown[]>('/api/plans', getAppToken);
   if (!Array.isArray(raw)) throw new Error('The plans API returned an invalid response.');
   return raw.map((r) => adaptPlan(r as Record<string, unknown>));
 }

@@ -146,16 +146,15 @@ export function SignInAdmin() {
           {/* Brand */}
           <BrandInline />
 
-          {/* ── Mode switcher pill ─────────────────────────────────────── */}
-          {/* <div
+          <div
             role="group"
             aria-label="Login type"
             style={{
-              display: 'grid', gridTemplateColumns: '1fr 1fr',
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
               background: 'var(--ax-surface-subtle)',
               borderRadius: 'var(--ax-radius-xl)',
               padding: 4,
-              gap: 0,
             }}
           >
             {(['admin', 'org_user'] as Mode[]).map((m) => (
@@ -165,7 +164,9 @@ export function SignInAdmin() {
                 aria-pressed={mode === m}
                 onClick={() => switchMode(m)}
                 style={{
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
                   gap: 'var(--ax-space-2)',
                   padding: 'var(--ax-space-2) var(--ax-space-4)',
                   borderRadius: 'var(--ax-radius-lg)',
@@ -180,10 +181,10 @@ export function SignInAdmin() {
                 }}
               >
                 {m === 'admin' ? IC_SHIELD : IC_USER}
-                {m === 'admin' ? 'Admin Login' : 'Org User Login'}
+                {m === 'admin' ? 'Super Admin' : 'Org User'}
               </button>
             ))}
-          </div> */}
+          </div>
 
           {/* ── Card ──────────────────────────────────────────────────── */}
           <div className="ax-card" style={{ borderRadius: 'var(--ax-radius-xl)' }}>

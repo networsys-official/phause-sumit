@@ -41,6 +41,13 @@ const IC_CLOSE = <svg className="ax-btn__icon" viewBox="0 0 24 24" fill="none" s
 const IC_CHECK = <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>;
 const IC_USER  = <svg className="ax-btn__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>;
 
+const BUILT_IN_ROLE_SUGGESTIONS = [
+  { value: 'org_admin', label: 'Organisation admin' },
+  { value: 'campaign_manager', label: 'Campaign manager' },
+  { value: 'security_officer', label: 'Security officer' },
+  { value: 'viewer', label: 'Viewer' },
+];
+
 // ── Permission tag ─────────────────────────────────────────────────────────────
 function PermTag({ perm }: { perm: string }) {
   const color = perm.startsWith('campaigns') ? 'var(--ax-accent)'
@@ -217,7 +224,10 @@ function CreateRoleModal({
             <div>
               <div className="ax-field">
                 <label className="ax-label" htmlFor="cr-name">Role name <span style={{color:'var(--ax-danger-500)'}}>*</span></label>
-                <input id="cr-name" className="ax-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Campaign Manager" required />
+                <input id="cr-name" className="ax-input" list="cr-role-suggestions" autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Campaign Manager" required />
+                <datalist id="cr-role-suggestions">
+                  {BUILT_IN_ROLE_SUGGESTIONS.map((role) => <option key={role.value} value={role.value} label={role.label} />)}
+                </datalist>
               </div>
             </div>
             {error && <p role="alert" className="ax-field__error">{error}</p>}
