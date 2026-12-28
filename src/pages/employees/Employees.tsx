@@ -605,8 +605,9 @@ export function Employees() {
   const [smtpCheckError, setSmtpCheckError] = useState('');
 
   const [modal, setModal] = useState<
-    'create' | 'import' | { edit: EmployeeRecord } | { view: EmployeeRecord } | null
+    'create' | 'import' | 'deleteAll' | { edit: EmployeeRecord } | { view: EmployeeRecord } | null
   >(null);
+  const [deletingAll, setDeletingAll] = useState(false);
 
   const [, setErrorToast] = useToastFeedback('', 'error');
 
@@ -971,6 +972,55 @@ export function Employees() {
     }
   };
 
+  const deleteAllEmployees = async () => {
+    const employeesToDelete = employees;
+    if (employeesToDelete.length === 0) {
+      setModal(null);
+      return;
+    }
+
+    setDeletingAll(true);
+    try {
+      const results = await Promise.allSettled(
+        employeesToDelete.map((employee) => deleteEmployeeApi(employee.id)),
+      );
+      const deletedIds = new Set(
+        results.flatMap((result, index) =>
+          result.status === 'fulfilled' ? [employeesToDelete[index].id] : [],
+        ),
+      );
+      const failedResults = results.filter(
+        (result) => result.status === 'rejected',
+      );
+
+      setEmployees((current) =>
+        current.filter((employee) => !deletedIds.has(employee.id)),
+      );
+      setModal(null);
+
+      if (failedResults.length > 0) {
+        if (deletedIds.size === 0) {
+          const firstFailure = failedResults[0];
+          showErrorToast(
+            getEmployeeErrorMessage(
+              firstFailure.status === 'rejected'
+                ? firstFailure.reason
+                : undefined,
+              'Unable to delete employees.',
+              handleApiError,
+            ),
+          );
+        } else {
+          showErrorToast(
+            `Deleted ${deletedIds.size} of ${employeesToDelete.length} employees. ${failedResults.length} could not be deleted.`,
+          );
+        }
+      }
+    } finally {
+      setDeletingAll(false);
+    }
+  };
+
   /* -------------------------------------------------------
      Render
   ------------------------------------------------------- */
@@ -1297,6 +1347,7 @@ export function Employees() {
                   : `${filteredEmployees.length.toLocaleString()} total employees`}
               </p>
             </div>
+           
  <div
 
       >
@@ -1391,6 +1442,19 @@ export function Employees() {
       {ICON_CLEAR}
     </button>
   )}
+
+
+   {employees.length > 0 && (
+              <button
+                type="button"
+                className="ax-btn ax-btn--danger ax-btn--sm"
+                onClick={() => setModal('deleteAll')}
+                disabled={loading || deletingAll}
+              >
+                <Trash2 size={16} aria-hidden="true" />
+                <span className="ax-btn__label">Delete all employees</span>
+              </button>
+            )}  
 </div>
           </div>
         </div>
@@ -1657,6 +1721,88 @@ export function Employees() {
           onCancel={() => setModal(null)}
           onSubmit={(values) => addEmployees([values])}
         />
+      )}
+
+      {/* Delete All Employees Confirmation Modal */}
+      {modal === 'deleteAll' && (
+        <div
+          role="presentation"
+          onMouseDown={(event) =>
+            !deletingAll &&
+            event.target === event.currentTarget &&
+            setModal(null)
+          }
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            background: 'rgba(15,18,25,.5)',
+            padding: 'var(--ax-space-4)',
+          }}
+        >
+          <div
+            className="ax-card"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="delete-all-employees-title"
+            aria-describedby="delete-all-employees-warning"
+            style={{
+              width: '100%',
+              maxWidth: 480,
+            }}
+          >
+            <div className="ax-card__header">
+              <div className="ax-card__titles">
+                <h2
+                  className="ax-card__title"
+                  id="delete-all-employees-title"
+                >
+                  Delete all employees?
+                </h2>
+              </div>
+            </div>
+            <div className="ax-card__body">
+              <div className="ax-alert ax-alert--warning" role="alert">
+                <p
+                  className="ax-alert__message"
+                  id="delete-all-employees-warning"
+                >
+                  This will deactivate all {employees.length} employee
+                  {employees.length === 1 ? '' : 's'} across all organisations,
+                  regardless of the current search or organisation filter. This
+                  cannot be undone from this screen.
+                </p>
+              </div>
+            </div>
+            <div
+              className="ax-card__footer ax-cluster"
+              style={{
+                justifyContent: 'flex-end',
+                gap: 'var(--ax-space-3)',
+              }}
+            >
+              <button
+                type="button"
+                className="ax-btn ax-btn--secondary"
+                onClick={() => setModal(null)}
+                disabled={deletingAll}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="ax-btn ax-btn--danger"
+                onClick={deleteAllEmployees}
+                disabled={deletingAll}
+              >
+                {deletingAll ? 'Deleting…' : 'Delete all employees'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Bulk Import Modal */}
