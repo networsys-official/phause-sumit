@@ -56,7 +56,12 @@ function readNumber(
 
 function calculateRate(count: number | null, total: number | null): number | null {
   if (count === null || total === null || total <= 0) return null;
-  return Number(((count / total) * 100).toFixed(2));
+  return Number((Math.min(count, total) / total * 100).toFixed(2));
+}
+
+function normalizeRate(value: number | null): number | null {
+  if (value === null || !Number.isFinite(value)) return null;
+  return Number(Math.min(100, Math.max(0, value)).toFixed(2));
 }
 
 function adaptReport(raw: Record<string, unknown>): ReportSummary {
@@ -72,6 +77,11 @@ function adaptReport(raw: Record<string, unknown>): ReportSummary {
     'sent_count',
     'totalSent',
     'total_sent',
+    'delivered',
+    'deliveredCount',
+    'delivered_count',
+    'totalDelivered',
+    'total_delivered',
     'emailsSent',
     'emails_sent',
     'totalParticipants',
@@ -80,7 +90,10 @@ function adaptReport(raw: Record<string, unknown>): ReportSummary {
     'total_targeted',
   ]);
   const openRate =
-    readNumber(sources, ['openRate', 'open_rate', 'openPercentage', 'open_percentage']) ??
+    normalizeRate(readNumber(sources, [
+      'openRate', 'open_rate', 'openPercentage', 'open_percentage',
+      'openPercent', 'open_percent', 'openRatePercent', 'open_rate_percent',
+    ])) ??
     calculateRate(
       readNumber(sources, [
         'opened',
@@ -89,6 +102,12 @@ function adaptReport(raw: Record<string, unknown>): ReportSummary {
         'open_count',
         'openedCount',
         'opened_count',
+        'emailOpened',
+        'email_opened',
+        'uniqueOpens',
+        'unique_opens',
+        'uniqueOpened',
+        'unique_opened',
         'totalOpened',
         'total_opened',
         'totalOpens',
@@ -96,15 +115,38 @@ function adaptReport(raw: Record<string, unknown>): ReportSummary {
       ]),
       sent,
     );
+  const clickRate =
+    normalizeRate(readNumber(sources, [
+      'clickRate', 'click_rate', 'clickPercentage', 'click_percentage',
+      'clickPercent', 'click_percent', 'clickRatePercent', 'click_rate_percent',
+    ])) ??
+    calculateRate(
+      readNumber(sources, [
+        'clicked',
+        'clicks',
+        'clickCount',
+        'click_count',
+        'clickedCount',
+        'clicked_count',
+        'totalClicked',
+        'total_clicked',
+      ]),
+      sent,
+    ) ??
+    0;
   const landingRate =
-    readNumber(sources, [
+    normalizeRate(readNumber(sources, [
       'landingRate',
       'landing_rate',
       'submitRate',
       'submit_rate',
       'submissionRate',
       'submission_rate',
-    ]) ??
+      'landingPercentage',
+      'landing_percentage',
+      'landingPercent',
+      'landing_percent',
+    ])) ??
     calculateRate(
       readNumber(sources, [
         'submitted',
@@ -113,6 +155,12 @@ function adaptReport(raw: Record<string, unknown>): ReportSummary {
         'submit_count',
         'submittedCount',
         'submitted_count',
+        'credentialSubmitted',
+        'credential_submitted',
+        'credentialsSubmitted',
+        'credentials_submitted',
+        'capturedCredentials',
+        'captured_credentials',
         'totalSubmitted',
         'total_submitted',
         'landingViews',
@@ -135,7 +183,7 @@ function adaptReport(raw: Record<string, unknown>): ReportSummary {
     status:           'ready',
     totalTargeted:    readNumber([raw], ['totalParticipants', 'total_participants', 'totalTargeted', 'total_targeted']) ?? sent ?? 0,
     openRate,
-    clickRate:        readNumber(sources, ['clickRate', 'click_rate']) ?? 0,
+    clickRate,
     landingRate,
     aiInsightSnippet: String(raw.summaryText ?? raw.summary_text ?? raw.aiInsight ?? raw.ai_insight ?? raw.summary ?? ''),
   };
@@ -284,6 +332,11 @@ export async function getRiskByDepartment(): Promise<DepartmentRisk[]> {
       'sent_count',
       'totalSent',
       'total_sent',
+      'delivered',
+      'deliveredCount',
+      'delivered_count',
+      'totalDelivered',
+      'total_delivered',
       'totalParticipants',
       'total_participants',
       'totalTargeted',
@@ -295,7 +348,10 @@ export async function getRiskByDepartment(): Promise<DepartmentRisk[]> {
       employeeCount: Number(item.employeeCount ?? 0),
       riskLevel: (score >= 75 ? 'critical' : score >= 50 ? 'high' : score >= 25 ? 'medium' : 'low') as DepartmentRisk['riskLevel'],
       openRate:
-        readNumber([item], ['openRate', 'open_rate', 'openPercentage', 'open_percentage']) ??
+        normalizeRate(readNumber([item], [
+          'openRate', 'open_rate', 'openPercentage', 'open_percentage',
+          'openPercent', 'open_percent',
+        ])) ??
         calculateRate(
           readNumber([item], [
             'opened',
@@ -304,14 +360,38 @@ export async function getRiskByDepartment(): Promise<DepartmentRisk[]> {
             'open_count',
             'openedCount',
             'opened_count',
+            'uniqueOpens',
+            'unique_opens',
             'totalOpened',
             'total_opened',
           ]),
           sent,
         ),
-      clickRate: readNumber([item], ['clickRate', 'click_rate']) ?? 0,
+      clickRate:
+        normalizeRate(readNumber([item], [
+          'clickRate', 'click_rate', 'clickPercentage', 'click_percentage',
+          'clickPercent', 'click_percent',
+        ])) ??
+        calculateRate(
+          readNumber([item], [
+            'clicked',
+            'clicks',
+            'clickCount',
+            'click_count',
+            'clickedCount',
+            'clicked_count',
+            'totalClicked',
+            'total_clicked',
+          ]),
+          sent,
+        ) ??
+        0,
       landingRate:
-        readNumber([item], ['landingRate', 'landing_rate', 'submitRate', 'submit_rate']) ??
+        normalizeRate(readNumber([item], [
+          'landingRate', 'landing_rate', 'submitRate', 'submit_rate',
+          'submissionRate', 'submission_rate',
+          'landingPercentage', 'landing_percentage',
+        ])) ??
         calculateRate(
           readNumber([item], [
             'submitted',
@@ -320,6 +400,10 @@ export async function getRiskByDepartment(): Promise<DepartmentRisk[]> {
             'submit_count',
             'submittedCount',
             'submitted_count',
+            'credentialSubmitted',
+            'credential_submitted',
+            'credentialsSubmitted',
+            'credentials_submitted',
             'totalSubmitted',
             'total_submitted',
             'landingViews',
@@ -339,15 +423,88 @@ export async function getTemplateEffectiveness(): Promise<TemplateEffectiveness[
   if (!Array.isArray(raw)) throw new Error('The template effectiveness API returned an invalid response.');
   return raw.map((value) => {
     const item = value as Record<string, unknown>;
+    const sent = readNumber([item], [
+      'sent',
+      'sentCount',
+      'sent_count',
+      'totalSent',
+      'total_sent',
+      'delivered',
+      'deliveredCount',
+      'delivered_count',
+      'totalDelivered',
+      'total_delivered',
+    ]);
+    const avgOpenRate =
+      normalizeRate(readNumber([item], [
+        'openRate', 'open_rate', 'openPercentage', 'open_percentage',
+        'avgOpenRate', 'avg_open_rate',
+      ])) ??
+      calculateRate(
+        readNumber([item], [
+          'opened',
+          'opens',
+          'openCount',
+          'open_count',
+          'openedCount',
+          'opened_count',
+          'totalOpened',
+          'total_opened',
+        ]),
+        sent,
+      );
+    const avgClickRate =
+      normalizeRate(readNumber([item], [
+        'clickRate', 'click_rate', 'clickPercentage', 'click_percentage',
+        'avgClickRate', 'avg_click_rate',
+      ])) ??
+      calculateRate(
+        readNumber([item], [
+          'clicked',
+          'clicks',
+          'clickCount',
+          'click_count',
+          'clickedCount',
+          'clicked_count',
+          'totalClicked',
+          'total_clicked',
+        ]),
+        sent,
+      ) ??
+      0;
+    const avgLandingRate =
+      normalizeRate(readNumber([item], [
+        'landingRate', 'landing_rate', 'submitRate', 'submit_rate',
+        'submissionRate', 'submission_rate',
+        'avgLandingRate', 'avg_landing_rate',
+      ])) ??
+      calculateRate(
+        readNumber([item], [
+          'submitted',
+          'submissions',
+          'submitCount',
+          'submit_count',
+          'submittedCount',
+          'submitted_count',
+          'totalSubmitted',
+          'total_submitted',
+          'landingViews',
+          'landing_views',
+          'totalLandingViews',
+          'total_landing_views',
+        ]),
+        sent,
+      ) ??
+      0;
     return {
       templateId:     String(item.templateId ?? ''),
       templateName:   String(item.templateName ?? ''),
       lureType:       String(item.lureType ?? ''),
       category:       String(item.category ?? ''),
       timesUsed:      Number(item.campaignCount ?? 0),
-      avgOpenRate:    null,
-      avgClickRate:   Number(item.clickRate ?? 0),
-      avgLandingRate: Number(item.submitRate ?? 0),
+      avgOpenRate,
+      avgClickRate,
+      avgLandingRate,
     };
   });
 }

@@ -12,15 +12,12 @@ import { Link } from 'react-router-dom';
 import { PageHead } from '../../components/shell/PageHead';
 import {
   listBillingPlans,
-  listPaymentGateways,
-  createCheckoutSession,
   getCurrentSubscription,
+  changeBillingPlan,
   type BillingPlan,
   type Subscription,
-  type PaymentProvider,
 } from '../../api/billing/billing.api';
 import { useToastFeedback } from '../../hooks/useToastFeedback';
-import { PaymentGatewayChooser } from './PaymentGatewayChooser';
 
 
 // ── Icons ─────────────────────────────────────────────────────────────────────
@@ -116,12 +113,14 @@ function ActiveSubscriptionBanner({ sub }: { sub: Subscription }) {
 function PlanCard({
   plan,
   isCurrent,
-  onCheckout,
+  currentPrice,
+  onUpgrade,
   checkingOut,
 }: {
   plan: BillingPlan;
   isCurrent: boolean;
-  onCheckout: (plan: BillingPlan) => void;
+  currentPrice: number | null;
+  onUpgrade: (plan: BillingPlan) => void;
   checkingOut: string | null;
 }) {
   const highlighted = plan.name === 'Professional';
@@ -199,13 +198,27 @@ function PlanCard({
         {/* CTA */}
         <button
           type="button"
-          disabled={isCurrent || checkingOut !== null}
-          className={`ax-btn ax-btn--block${isCurrent ? ' ax-btn--secondary' : ' ax-btn--primary'}${checkingOut === plan.id ? ' is-loading' : ''}`}
+          disabled={
+            isCurrent ||
+            checkingOut !== null ||
+            (currentPrice !== null && plan.priceMonthly <= currentPrice)
+          }
+          className={`ax-btn ax-btn--block${isCurrent || (currentPrice !== null && plan.priceMonthly <= currentPrice) ? ' ax-btn--secondary' : ' ax-btn--primary'}${checkingOut === plan.id ? ' is-loading' : ''}`}
           aria-busy={checkingOut === plan.id}
-          onClick={() => !isCurrent && onCheckout(plan)}
+          onClick={() => !isCurrent && onUpgrade(plan)}
         >
           <span className="ax-btn__spinner" aria-hidden="true" />
-          <span className="ax-btn__label">{isCurrent ? 'Current plan' : 'Upgrade'}</span>
+          <span className="ax-btn__label">
+            {isCurrent
+              ? 'Current plan'
+              : currentPrice !== null && plan.priceMonthly < currentPrice
+                ? 'Downgrade unavailable'
+                : currentPrice !== null && plan.priceMonthly === currentPrice
+                  ? 'Same tier'
+                  : checkingOut === plan.id
+                    ? 'Changing plan…'
+                    : 'Upgrade plan'}
+          </span>
         </button>
       </div>
     </div>
@@ -218,19 +231,16 @@ export function BillingCheckout() {
   const [sub, setSub]                 = useState<Subscription | null>(null);
   const [loading, setLoading]         = useState(true);
   const [checkingOut, setCheckingOut] = useState<string | null>(null);
-  const [selectedPlan, setSelectedPlan] = useState<BillingPlan | null>(null);
-  const [paymentProviders, setPaymentProviders] = useState<PaymentProvider[]>([]);
-  const [toast, setToast] = useToastFeedback('', 'auto');
-  const [loadError, setLoadError] = useToastFeedback('', 'error');
+  const [, setToast] = useToastFeedback('', 'auto');
+  const [, setLoadError] = useToastFeedback('', 'error');
 
   useEffect(() => {
-    Promise.allSettled([listBillingPlans(), getCurrentSubscription(), listPaymentGateways()])
-      .then(([plansResult, subResult, gatewaysResult]) => {
+    Promise.allSettled([listBillingPlans(), getCurrentSubscription()])
+      .then(([plansResult, subResult]) => {
         if (plansResult.status === 'fulfilled') setPlans(plansResult.value);
         if (subResult.status === 'fulfilled') setSub(subResult.value.subscription);
-        if (gatewaysResult.status === 'fulfilled') setPaymentProviders(gatewaysResult.value);
 
-        const errors = [plansResult, subResult, gatewaysResult].flatMap((r) =>
+        const errors = [plansResult, subResult].flatMap((r) =>
           r.status === 'rejected'
             ? [r.reason instanceof Error ? r.reason.message : 'Unable to load billing data.']
             : [],
@@ -245,59 +255,35 @@ export function BillingCheckout() {
     setTimeout(() => setToast(''), 4000);
   }
 
-  async function handleCheckout(plan: BillingPlan, provider: PaymentProvider) {
+  async function handleUpgrade(plan: BillingPlan) {
     setCheckingOut(plan.id);
     try {
-      const session = await createCheckoutSession(plan.id, provider);
-      if (session.url) {
-        window.location.href = session.url;
-      } else {
-        showToast(`No checkout URL returned by ${provider}.`);
-      }
+      await changeBillingPlan(plan.id);
+      const response = await getCurrentSubscription();
+      setSub(response.subscription);
+      showToast(`Subscription changed to "${plan.name}" successfully.`);
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Failed to create checkout session.');
+      showToast(error instanceof Error ? error.message : 'Failed to change the subscription plan.');
     } finally {
       setCheckingOut(null);
-      setSelectedPlan(null);
     }
   }
 
   const currentPlanId =
     sub && ['active', 'trialing', 'past_due'].includes(sub.status) ? sub.planId : null;
+  const currentPlanPrice =
+    currentPlanId
+      ? plans.find((plan) => plan.id === currentPlanId)?.priceMonthly ?? null
+      : null;
 
   const isActiveSubscription = sub && (sub.status === 'active' || sub.status === 'trialing');
 
   return (
     <>
-      {selectedPlan && (
-        <PaymentGatewayChooser
-          planName={selectedPlan.name}
-          providers={paymentProviders}
-          checkingOut={checkingOut === selectedPlan.id}
-          onChoose={(provider) => void handleCheckout(selectedPlan, provider)}
-          onClose={() => setSelectedPlan(null)}
-        />
-      )}
-      {/* ── Toast ─────────────────────────────────────────────────────── */}
-      {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          style={{
-            position: 'fixed', bottom: 'var(--ax-space-6)', right: 'var(--ax-space-6)', zIndex: 2000,
-            background: 'var(--ax-surface-raised)', border: '1px solid var(--ax-border)',
-            borderRadius: 'var(--ax-radius-lg)', padding: 'var(--ax-space-3) var(--ax-space-5)',
-            boxShadow: 'var(--ax-shadow-lg)', fontSize: 'var(--ax-text-sm)', color: 'var(--ax-text-strong)',
-          }}
-        >
-          {toast}
-        </div>
-      )}
-
       {/* ── Page header ───────────────────────────────────────────────── */}
       <PageHead
         title="Choose a Plan"
-        subtitle="Select a plan, then choose your preferred payment provider."
+        subtitle="Compare plans and upgrade or change your subscription."
         actions={
           <Link to="/billing" className="ax-btn ax-btn--secondary">
             {IC_BACK}
@@ -305,13 +291,6 @@ export function BillingCheckout() {
           </Link>
         }
       />
-
-      {/* ── Load error ────────────────────────────────────────────────── */}
-      {loadError && (
-        <div role="alert" className="ax-alert ax-alert--danger" style={{ marginBottom: 'var(--ax-space-6)' }}>
-          <p className="ax-alert__message">{loadError}</p>
-        </div>
-      )}
 
       {/* ── Active subscription status ─────────────────────────────────── */}
       {!loading && isActiveSubscription && <ActiveSubscriptionBanner sub={sub!} />}
@@ -322,7 +301,7 @@ export function BillingCheckout() {
           Available Plans
         </h2>
         <p style={{ margin: '4px 0 0', fontSize: 'var(--ax-text-sm)', color: 'var(--ax-text-muted)' }}>
-          Choose a payment provider after selecting a plan. Paid plans renew automatically.
+          Higher-tier plans are available for upgrade. Downgrades are disabled.
         </p>
       </div>
 
@@ -353,7 +332,8 @@ export function BillingCheckout() {
               key={p.id}
               plan={p}
               isCurrent={p.id === currentPlanId}
-              onCheckout={setSelectedPlan}
+              currentPrice={currentPlanPrice}
+              onUpgrade={(plan) => void handleUpgrade(plan)}
               checkingOut={checkingOut}
             />
           ))}

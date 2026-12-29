@@ -115,6 +115,12 @@ const fmt = (iso: string) =>
       })
     : '—';
 
+const fmtRate = (value: number | null | undefined): string => {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  const normalized = Math.min(100, Math.max(0, value));
+  return `${Number(normalized.toFixed(1))}%`;
+};
+
 function getResponseMessage(value: unknown): string | null {
   if (typeof value === 'string') {
     const message = value.trim();
@@ -312,7 +318,7 @@ function MetricProgress({
 
       {showValue && (
         <span className="rpt-progress-value ax-num">
-          {value === null || value === undefined ? '—' : `${safeValue}%`}
+          {fmtRate(value)}
         </span>
       )}
     </div>
@@ -587,14 +593,12 @@ function ReportModal({
             {[
               [
                 'Open rate',
-                report.openRate === null ? '—' : `${report.openRate}%`,
+                fmtRate(report.openRate),
               ],
-              ['Click rate', `${report.clickRate}%`],
+              ['Click rate', fmtRate(report.clickRate)],
               [
                 'Landing rate',
-                report.landingRate === null
-                  ? '—'
-                  : `${report.landingRate}%`,
+                fmtRate(report.landingRate),
               ],
             ].map(([label, value]) => (
               <div className="rpt-modal-stat" key={label}>

@@ -578,7 +578,7 @@ export function Billing() {
           </section>
 
           {/* PAYMENT METHODS — retained; connect payment-method API */}
-          <section className="ax-card ax-col--6" role="region" aria-label="Payment methods">
+          {/* <section className="ax-card ax-col--6" role="region" aria-label="Payment methods">
             <div className="ax-card__header"><div className="ax-card__titles"><h2 className="ax-card__title">Payment methods</h2></div>
               <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={addMethod}>
                 <svg className="ax-btn__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5l0 14" /><path d="M5 12l14 0" /></svg>
@@ -597,10 +597,10 @@ export function Billing() {
               </li>)}</ul> : <p style={{ color: 'var(--ax-text-muted)', fontSize: 'var(--ax-text-sm)' }}>No payment methods are returned by the current subscription API.</p>}
               <p style={{ marginTop: 10, color: 'var(--ax-text-subtle)', fontSize: 'var(--ax-text-xs)' }}>Add, remove and default actions are local placeholders until a payment-method API is connected.</p>
             </div>
-          </section>
+          </section> */}
 
           {/* BILLING ADDRESS — retained; connect billing-profile API */}
-          <section className="ax-card ax-col--6" role="region" aria-label="Billing details">
+          <section className="ax-card ax-col--12" role="region" aria-label="Billing details">
             <div className="ax-card__header"><div className="ax-card__titles"><h2 className="ax-card__title">Billing details</h2></div><button type="button" className="ax-btn ax-btn--ghost ax-btn--sm" disabled>Edit</button></div>
             <div className="ax-card__body" style={{ paddingTop: 0, display: 'flex', flexDirection: 'column', gap: 'var(--ax-space-4)' }}>
               <div><div style={{ fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)', textTransform: 'uppercase', letterSpacing: '.04em', marginBottom: 4 }}>Billed to</div>

@@ -13,12 +13,9 @@ import {
   listAdminBillingPlans,
   createBillingPlan,
   deleteBillingPlan,
-  listPaymentGateways,
-  createCheckoutSession,
+  changeBillingPlan,
   type BillingPlan,
-  type PaymentProvider,
 } from '../../api/billing/billing.api';
-import { PaymentGatewayChooser } from './PaymentGatewayChooser';
 import { apiClient, ApiError } from '../../api/client';
 import { useApiErrorHandler } from '../../hooks/useApiErrorHandler';
 import { useAuthStore, getAppToken, getAdminToken } from '../../stores/auth.store';
@@ -145,15 +142,6 @@ function normalizeCurrentSubscription(
   };
 }
 
-const CHECKOUT_URL = 'https://phause.webandappdevelopmenttech.com/subscription/checkout';
-
-function getPlanCheckoutUrl(planId: string) {
-  const url = new URL(CHECKOUT_URL);
-  url.searchParams.set('plan', planId);
-  url.searchParams.set('cycle', 'monthly');
-  return url.toString();
-}
-
 const IC_PLUS = <svg className="ax-btn__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>;
 const IC_CLOSE = <svg className="ax-btn__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>;
 const IC_EDIT = <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>;
@@ -272,7 +260,7 @@ function PlanEditorModal({ plan, onClose, onSaved }: {
 }) {
   const [form, setForm] = useState<PlanForm>(() => toForm(plan));
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useToastFeedback('', 'error');
+  const [, setError] = useToastFeedback('', 'error');
   const [newFeatureKey, setNewFeatureKey] = useState('');
 
   const setField = <K extends keyof PlanForm>(key: K, value: PlanForm[K]) =>
@@ -316,7 +304,6 @@ function PlanEditorModal({ plan, onClose, onSaved }: {
     <ModalShell title={`Edit ${plan.name}`} onClose={onClose}
       footer={<><button type="button" className="ax-btn ax-btn--secondary" onClick={onClose} disabled={saving}>Cancel</button><button type="submit" form="edit-plan-form" className={`ax-btn ax-btn--primary${saving ? ' is-loading' : ''}`} disabled={saving}><span className="ax-btn__spinner" aria-hidden="true" /><span className="ax-btn__label">{saving ? 'Saving…' : 'Save changes'}</span></button></>}>
       <form id="edit-plan-form" onSubmit={submit} style={{ display: 'grid', gap: 18 }}>
-        {error && <div role="alert" className="ax-alert ax-alert--danger"><p className="ax-alert__message">{error}</p></div>}
         <div style={inputGrid}>
           <div className="ax-field"><label className="ax-label" htmlFor="edit-plan-name">Plan name</label><input id="edit-plan-name" className="ax-input" value={form.name} onChange={(e) => setField('name', e.target.value)} required /></div>
           <div className="ax-field"><label className="ax-label" htmlFor="edit-plan-price">Price</label><input id="edit-plan-price" className="ax-input" type="number" min="0" step="0.01" value={form.price} onChange={(e) => setField('price', Number(e.target.value))} required /></div>
@@ -419,6 +406,9 @@ function PlanCard({
   onDelete,
   canEdit,
   deleting,
+  currentPrice,
+  onUpgrade,
+  changing,
 }: {
   plan: AdminPlan;
   isCurrent: boolean;
@@ -426,6 +416,9 @@ function PlanCard({
   onDelete: (plan: AdminPlan) => void;
   canEdit: boolean;
   deleting: boolean;
+  currentPrice: number | null;
+  onUpgrade?: (plan: AdminPlan) => void;
+  changing: boolean;
 }) {
   const features = toFeatureObject(plan.features);
   const entries = Object.entries(features);
@@ -605,30 +598,36 @@ function PlanCard({
           </>
         )}
 
-        <div className="billing-plan-card__footer">
-          <a
-            href={getPlanCheckoutUrl(plan.id)}
-            className={`ax-btn ax-btn--block ${
-              isCurrent ? 'ax-btn--secondary' : 'ax-btn--primary'
-            }`}
-            style={{
-              textDecoration: 'none',
-              justifyContent: 'center',
-              minHeight: 46,
-            }}
-          >
-            {IC_STRIPE}
-            <span className="ax-btn__label">
-              {isCurrent ? 'View subscription' : 'Choose this plan'}
-            </span>
-          </a>
-
-          <p>
-            {isCurrent
-              ? 'You are currently using this plan.'
-              : 'Secure checkout · Manage your subscription anytime'}
-          </p>
-        </div>
+        {!canEdit && (
+          <div className="billing-plan-card__footer">
+            {isCurrent ? (
+              <button type="button" className="ax-btn ax-btn--secondary ax-btn--block" disabled>
+                <span className="ax-btn__label">Current plan</span>
+              </button>
+            ) : currentPrice !== null && plan.price < currentPrice ? (
+              <button type="button" className="ax-btn ax-btn--secondary ax-btn--block" disabled>
+                <span className="ax-btn__label">Downgrade unavailable</span>
+              </button>
+            ) : currentPrice !== null && plan.price === currentPrice ? (
+              <button type="button" className="ax-btn ax-btn--secondary ax-btn--block" disabled>
+                <span className="ax-btn__label">Same tier</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={`ax-btn ax-btn--primary ax-btn--block${changing ? ' is-loading' : ''}`}
+                disabled={changing || !plan.isActive}
+                onClick={() => onUpgrade?.(plan)}
+              >
+                <span className="ax-btn__spinner" aria-hidden="true" />
+                {IC_STRIPE}
+                <span className="ax-btn__label">
+                  {changing ? 'Changing plan…' : currentPrice === null ? 'Choose plan' : 'Upgrade plan'}
+                </span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </article>
   );
@@ -735,11 +734,9 @@ export function Billing() {
   const [editingPlan, setEditingPlan] = useState<AdminPlan | null>(null);
   const [planToDelete, setPlanToDelete] = useState<AdminPlan | null>(null);
   const [deletingPlanId, setDeletingPlanId] = useState<string | null>(null);
-  const [checkingOut, setCheckingOut] = useState<string | null>(null);
-  const [selectedPlan, setSelectedPlan] = useState<BillingPlan | null>(null);
-  const [paymentProviders, setPaymentProviders] = useState<PaymentProvider[]>([]);
-  const [toast, setToast] = useToastFeedback('', 'auto');
-  const [loadError, setLoadError] = useToastFeedback('', 'error');
+  const [changingPlanId, setChangingPlanId] = useState<string | null>(null);
+  const [, setToast] = useToastFeedback('', 'auto');
+  const [, setLoadError] = useToastFeedback('', 'error');
   const handleApiError = useApiErrorHandler();
 
   useEffect(() => {
@@ -771,15 +768,6 @@ export function Billing() {
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canEditPlans]);
-
-  useEffect(() => {
-    if (canEditPlans) return;
-    let alive = true;
-    listPaymentGateways()
-      .then((providers) => { if (alive) setPaymentProviders(providers); })
-      .catch(() => { if (alive) setPaymentProviders([]); });
-    return () => { alive = false; };
   }, [canEditPlans]);
 
   function showToast(message: string) {
@@ -816,22 +804,36 @@ export function Billing() {
     }
   }
 
-  async function handleCheckout(plan: BillingPlan, provider: PaymentProvider) {
-    setCheckingOut(plan.id);
+  async function handleUpgradePlan(plan: AdminPlan) {
+    if (changingPlanId || isPlanDowngrade(plan)) return;
+    setChangingPlanId(plan.id);
     try {
-      const session = await createCheckoutSession(plan.id, provider);
-      if (session.url) {
-        window.location.href = session.url;
-      } else {
-        showToast(`No checkout URL returned by ${provider}.`);
-      }
+      await changeBillingPlan(plan.id);
+      const response = await apiClient.get<CurrentSubscriptionApiResponse>(
+        '/api/subscriptions/current',
+        getAppToken,
+      );
+      setSub(normalizeCurrentSubscription(response));
+      showToast(`Subscription changed to "${plan.name}" successfully.`);
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Failed to create checkout session.');
+      const message =
+        error instanceof ApiError
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : 'Unable to change your subscription plan.';
+      showToast(message);
     } finally {
-      setCheckingOut(null);
-      setSelectedPlan(null);
+      setChangingPlanId(null);
     }
   }
+
+  function isPlanDowngrade(plan: AdminPlan) {
+    const currentPrice = sub?.plan?.price;
+    if (currentPrice == null) return false;
+    return Number(plan.price) < Number(currentPrice);
+  }
+
 const BILLING_STYLES = `
   .billing-plan-grid {
     display: grid;
@@ -1221,7 +1223,6 @@ const BILLING_STYLES = `
             Delete <strong>{planToDelete.name}</strong>? This action cannot be undone.
           </p>
         </ModalShell>}
-        {toast && <div role="status" aria-live="polite" style={{ position: 'fixed', bottom: 'var(--ax-space-6)', right: 'var(--ax-space-6)', zIndex: 2000, background: 'var(--ax-surface-raised)', border: '1px solid var(--ax-border)', borderRadius: 'var(--ax-radius-lg)', padding: 'var(--ax-space-3) var(--ax-space-5)', boxShadow: 'var(--ax-shadow-lg)', fontSize: 'var(--ax-text-sm)', color: 'var(--ax-text-strong)' }}>{toast}</div>}
         <PageHead
           title="Billing & Plans"
           subtitle="Manage subscription plans for your platform."
@@ -1231,7 +1232,6 @@ const BILLING_STYLES = `
             </button>
           }
         />
-        {loadError && <div role="alert" className="ax-alert ax-alert--danger"><p className="ax-alert__message">{loadError}</p></div>}
         <section className="ax-card" style={{ marginBottom: 'var(--ax-space-6)' }}>
           <div className="ax-card__body" style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--ax-space-4)', padding: 'var(--ax-space-6)' }}>
             <span aria-hidden="true" style={{ display: 'grid', placeItems: 'center', flex: '0 0 52px', width: 52, height: 52, borderRadius: 'var(--ax-radius-lg)', background: 'color-mix(in oklch, var(--ax-accent) 12%, transparent)', color: 'var(--ax-accent)' }}>
@@ -1269,6 +1269,9 @@ const BILLING_STYLES = `
                       onEdit={setEditingPlan}
                       onDelete={setPlanToDelete}
                       deleting={deletingPlanId === plan.id}
+                      currentPrice={sub ? Number(sub.plan.price) : null}
+                      onUpgrade={handleUpgradePlan}
+                      changing={changingPlanId === plan.id}
                     />
                   ))}
                 </div>}
@@ -1279,20 +1282,9 @@ const BILLING_STYLES = `
 
   return <>
     <style>{BILLING_STYLES}</style>
-    {selectedPlan && (
-      <PaymentGatewayChooser
-        planName={selectedPlan.name}
-        providers={paymentProviders}
-        checkingOut={checkingOut === selectedPlan.id}
-        onChoose={(provider) => void handleCheckout(selectedPlan, provider)}
-        onClose={() => setSelectedPlan(null)}
-      />
-    )}
     {showCreate && <CreatePlanModal onClose={() => setShowCreate(false)} onSave={onPlanCreated} />}
     {editingPlan && canEditPlans && <PlanEditorModal plan={editingPlan} onClose={() => setEditingPlan(null)} onSaved={onPlanUpdated} />}
-    {toast && <div role="status" aria-live="polite" style={{ position: 'fixed', bottom: 'var(--ax-space-6)', right: 'var(--ax-space-6)', zIndex: 2000, background: 'var(--ax-surface-raised)', border: '1px solid var(--ax-border)', borderRadius: 'var(--ax-radius-lg)', padding: 'var(--ax-space-3) var(--ax-space-5)', boxShadow: 'var(--ax-shadow-lg)', fontSize: 'var(--ax-text-sm)', color: 'var(--ax-text-strong)' }}>{toast}</div>}
     <PageHead title="Billing & Plans" subtitle="Manage your subscription and available billing plans." actions={canEditPlans ? <button type="button" className="ax-btn ax-btn--secondary" onClick={() => setShowCreate(true)}>{IC_PLUS}<span className="ax-btn__label">Create Plan</span></button> : undefined} />
-    {loadError && <div role="alert" className="ax-alert ax-alert--danger"><p className="ax-alert__message">{loadError}</p></div>}
     {loading ? <div className="ax-skeleton" style={{ width: '100%', height: 120, borderRadius: 'var(--ax-radius-xl)', marginBottom: 'var(--ax-space-6)' }} /> : sub ? <div style={{ marginBottom: 'var(--ax-space-6)' }}><SubscriptionCard sub={sub} /></div> : null}
     <div style={{ marginBottom: 'var(--ax-space-4)' }}>
       <h2 style={{ margin: 0, fontSize: 'var(--ax-text-xl)', fontWeight: 'var(--ax-weight-semibold)', color: 'var(--ax-text-strong)' }}>Available Plans</h2>
@@ -1316,6 +1308,9 @@ const BILLING_STYLES = `
               onEdit={setEditingPlan}
               onDelete={setPlanToDelete}
               deleting={deletingPlanId === plan.id}
+              currentPrice={sub ? Number(sub.plan.price) : null}
+              onUpgrade={handleUpgradePlan}
+              changing={changingPlanId === plan.id}
             />
           ))}
         </div>}

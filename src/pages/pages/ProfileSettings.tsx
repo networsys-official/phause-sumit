@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { PageHead } from '../../components/shell/PageHead';
@@ -158,18 +158,16 @@ export function ProfileSettings() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useToastFeedback('', 'error');
-  const [success, setSuccess] = useToastFeedback('', 'success');
+  const [, setError] = useToastFeedback('', 'error');
+  const [, setSuccess] = useToastFeedback('', 'success');
   const [currentPassword, setCurrentPassword] = useState('');
-const [pw, setPw] = useState('');
-const [confirmPassword, setConfirmPassword] = useState('');
-const [changingPassword, setChangingPassword] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [pw, setPw] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [changingPassword, setChangingPassword] = useState(false);
 
   const [notificationTitle, setNotificationTitle] = useState('');
-const [notificationMessage, setNotificationMessage] = useToastFeedback('', 'success');
-const [creatingNotification, setCreatingNotification] = useState(false);
+  const [notificationMessage, setNotificationMessage] = useState('');
+  const [creatingNotification, setCreatingNotification] = useState(false);
 
 
 const isNotificationAdmin = ['org_admin', 'super_admin', 'admin'].includes(
@@ -321,9 +319,6 @@ const createNotification = async () => {
 
   useEffect(() => {
     void loadProfile();
-    return () => {
-      if (timer.current) clearTimeout(timer.current);
-    };
   }, [loadProfile]);
 
   useEffect(() => {
@@ -332,7 +327,6 @@ const createNotification = async () => {
 
   const updateField = <K extends keyof ProfileForm>(key: K, value: ProfileForm[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
-    setSaved(false);
     setSuccess('');
   };
 
@@ -362,10 +356,7 @@ const createNotification = async () => {
       setForm(nextForm);
       setInitialForm(nextForm);
       setDirty(false);
-      setSaved(true);
       setSuccess('Profile updated successfully.');
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => setSaved(false), 2500);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to update profile.');
     } finally {
@@ -377,7 +368,6 @@ const createNotification = async () => {
     setForm(initialForm);
     setError('');
     setSuccess('');
-    setSaved(false);
   };
 
 
@@ -396,20 +386,6 @@ const createNotification = async () => {
           </span>
         }
       />
-
-      {error && (
-        <div role="alert" className="ax-card" style={{ marginBottom: 'var(--ax-space-4)', padding: 'var(--ax-space-3)', borderColor: 'var(--ax-danger-500)', color: 'var(--ax-danger-500)' }}>
-          <div className="ax-cluster" style={{ justifyContent: 'space-between', gap: 12 }}>
-            <span>{error}</span>
-            <button type="button" className="ax-btn ax-btn--ghost ax-btn--sm" onClick={() => setError('')}>Dismiss</button>
-          </div>
-        </div>
-      )}
-      {success && (
-        <div role="status" className="ax-card" style={{ marginBottom: 'var(--ax-space-4)', padding: 'var(--ax-space-3)', color: 'var(--ax-success-500)' }}>
-          {success}
-        </div>
-      )}
 
       <div className="ax-dash-grid">
         <nav className="ax-card ax-col--3" aria-label="Settings sections" style={{ alignSelf: 'start' }}>
@@ -721,7 +697,7 @@ const createNotification = async () => {
                 <div className="ax-card" style={{ padding: 'var(--ax-space-3) var(--ax-space-4)', boxShadow: 'var(--ax-shadow-md)' }}>
                   <div className="ax-cluster" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 'var(--ax-space-3)' }}>
                     <span style={{ fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)' }}>
-                      {saved ? <span style={{ color: 'var(--ax-success-500)' }}>Profile changes saved.</span> : dirty ? 'Unsaved profile changes.' : 'Profile is up to date.'}
+                      {dirty ? 'Unsaved profile changes.' : 'Profile is up to date.'}
                     </span>
                     <div className="ax-cluster" style={{ gap: 'var(--ax-space-2)' }}>
                       <button type="button" className="ax-btn ax-btn--ghost" disabled={!dirty || saving} onClick={discardChanges}>Discard</button>

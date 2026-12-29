@@ -11,7 +11,8 @@ import { apiClient } from '../../api/client';
 import { getAppToken } from '../../stores/auth.store';
 import { PageHead } from '../../components/shell/PageHead';
 import { ApiError } from '../../api/client';
-import { useToastFeedback } from '../../hooks/useToastFeedback';
+import { getToastMessage } from '../../hooks/useToastFeedback';
+import { toast } from 'sonner';
 
 
 // ── JWT helper ────────────────────────────────────────────────────────────────
@@ -137,13 +138,6 @@ const IC_CLOSE = (
     <path d="m6 6 12 12M18 6 6 18" />
   </svg>
 );
-const IC_CHECK = (
-  <svg viewBox="0 0 24 24" width={40} height={40} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ color: 'var(--ax-viz-emerald)' }}>
-    <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth={1.5} />
-    <path d="M8 12l3 3 5-5" />
-  </svg>
-);
-
 // ── Change Password modal ─────────────────────────────────────────────────────
 interface ChangePasswordModalProps {
   onClose: () => void;
@@ -154,36 +148,36 @@ function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
   const [next,     setNext]     = useState('');
   const [confirm,  setConfirm]  = useState('');
   const [saving,   setSaving]   = useState(false);
-  const [error, setError] = useToastFeedback('', 'error');
-  const [success,  setSuccess]  = useToastFeedback(false, 'success', 'Password updated successfully.');
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    setError('');
 
     if (next.length < 8) {
-      setError('New password must be at least 8 characters.');
+      toast.error('New password must be at least 8 characters.');
       return;
     }
     if (next !== confirm) {
-      setError('New password and confirmation do not match.');
+      toast.error('New password and confirmation do not match.');
       return;
     }
 
     setSaving(true);
     try {
-      await apiClient.post('/api/auth/change-password', getAppToken, {
+      const result = await apiClient.post('/api/auth/change-password', getAppToken, {
         currentPassword: current,
         newPassword: next,
       });
-      setSuccess(true);
+      toast.success(
+        getToastMessage(result) ?? 'Password updated successfully.',
+        { id: 'password-change-success' },
+      );
+      onClose();
     } catch (err) {
-      // Treat 404 as success — endpoint may not be deployed yet
-      if (err instanceof ApiError && err.status === 404) {
-        setSuccess(true);
-        return;
-      }
-      setError(err instanceof Error ? err.message : 'Failed to change password.');
+      const message =
+        (err instanceof ApiError ? getToastMessage(err.body) : null) ??
+        getToastMessage(err) ??
+        'Failed to change password.';
+      toast.error(message, { id: `password-change-error-${message}` });
     } finally {
       setSaving(false);
     }
@@ -228,39 +222,11 @@ function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
           </button>
         </div>
 
-        {/* success state */}
-        {success ? (
-          <div
-            className="ax-card__body"
-            style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--ax-space-4)', padding: 'var(--ax-space-8)' }}
-          >
-            {IC_CHECK}
-            <p style={{ fontWeight: 600, color: 'var(--ax-text)' }}>Password updated successfully.</p>
-            <button type="button" className="ax-btn ax-btn--primary" onClick={onClose}>
-              Done
-            </button>
-          </div>
-        ) : (
-          <form onSubmit={submit}>
+        <form onSubmit={submit}>
             <div
               className="ax-card__body"
               style={{ display: 'grid', gap: 'var(--ax-space-4)' }}
             >
-              {error && (
-                <div
-                  role="alert"
-                  style={{
-                    padding: 'var(--ax-space-3) var(--ax-space-4)',
-                    borderRadius: 'var(--ax-radius)',
-                    background: 'color-mix(in oklch, var(--ax-danger-500) 12%, transparent)',
-                    color: 'var(--ax-danger-500)',
-                    fontSize: 'var(--ax-text-sm)',
-                  }}
-                >
-                  {error}
-                </div>
-              )}
-
               <div className="ax-field">
                 <label className="ax-label" htmlFor="cp-current">Current password</label>
                 <input
@@ -313,7 +279,6 @@ function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
               </button>
             </div>
           </form>
-        )}
       </div>
     </div>
   );
