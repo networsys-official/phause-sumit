@@ -1,7 +1,9 @@
 /*
  * Phause — Security Awareness Dashboard (index route "/").
  *
- * Fetches live data from:
+ * Uses GET /api/dashboard for workspace summary, usage and quick links, and
+ * keeps the detailed campaign, risk, trend and report data sources below.
+ * Also fetches live data from:
  *   GET /api/campaigns        → campaign counts & status breakdown
  *   GET /api/employees        → total employee count
  *   GET /api/organizations    → total org count
@@ -19,8 +21,9 @@ import { listOrganisations } from '../../api/organisations/organisations.api';
 import { listEmployees } from '../../api/employees/employees.api';
 import { campaignsApiReal } from '../../api/campaigns/campaigns.real';
 import { listRiskScores, getRiskTrend, listReports } from '../../api/reports/reports.api';
-import { ApiError } from '../../api/client';
-import { useAuthStore } from '../../stores/auth.store';
+import { apiClient, ApiError } from '../../api/client';
+import { getAppToken, useAuthStore } from '../../stores/auth.store';
+import { useToastFeedback } from '../../hooks/useToastFeedback';
 import type { Campaign } from '../../features/campaigns/types';
 import type { ReportSummary, RiskTrendPoint, EmployeeRiskScore } from '../reports/reportsData';
 
@@ -123,18 +126,76 @@ const meanOf = (xs: Array<number | null | undefined>): number => {
   return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : 0;
 };
 
+type DashboardOverview = {
+  campaigns: {
+    total: number;
+    active: number;
+    draft: number;
+    completed: number;
+  };
+  employees: { total: number };
+  templates: { total: number };
+  events: {
+    total: number;
+    clicks: number;
+    opens: number;
+    submissions: number;
+  };
+  reports: { total: number };
+  subscription: {
+    status: string;
+    planName: string;
+    endDate: string | null;
+  } | null;
+  usage: {
+    maxCampaigns: number;
+    maxUsers: number;
+    usedCampaigns: number;
+    usedUsers: number;
+    remainingCampaigns: number;
+    remainingUsers: number;
+  } | null;
+  pages: Array<{
+    name: string;
+    path: string;
+    description: string;
+    icon: string;
+  }>;
+};
+
+function formatEndDate(value: string | null | undefined): string {
+  if (!value) return 'No end date';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? 'End date unavailable'
+    : date.toLocaleDateString(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      });
+}
+
+function formatStatus(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
 // ─── main component ───────────────────────────────────────────────────────────
 export function PhauseDashboard() {
   const navigate = useNavigate();
   const userRole = useAuthStore((s) => s.userRole);
   const isAdmin = userRole === 'admin' || userRole === null;
   const [loading, setLoading] = useState(true);
+  const [overview, setOverview] = useState<DashboardOverview | null>(null);
   const [orgCount, setOrgCount] = useState(0);
   const [empCount, setEmpCount] = useState(0);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [riskScores, setRiskScores] = useState<EmployeeRiskScore[]>([]);
   const [riskTrend, setRiskTrend] = useState<RiskTrendPoint[]>([]);
   const [allReports, setAllReports] = useState<ReportSummary[]>([]);
+  const [, setDashboardError] = useToastFeedback('', 'error');
   const reports = useMemo(() => allReports.slice(0, 5), [allReports]);
 
   useEffect(() => {
@@ -145,6 +206,7 @@ export function PhauseDashboard() {
     const orgFetch = isAdmin ? listOrganisations() : Promise.resolve([]);
 
     Promise.allSettled([
+      apiClient.get<DashboardOverview>('/api/dashboard', getAppToken),
       orgFetch,
       listEmployees(),
       campaignsApiReal.list(),
@@ -171,7 +233,16 @@ export function PhauseDashboard() {
       const val = <T,>(r: PromiseSettledResult<T>, fallback: T): T =>
         r.status === 'fulfilled' ? r.value : fallback;
 
-      const [r0, r1, r2, r3, r4, r5] = results;
+      const [dashboardResult, r0, r1, r2, r3, r4, r5] = results;
+      if (dashboardResult.status === 'fulfilled') {
+        setOverview(dashboardResult.value);
+      } else {
+        setDashboardError(
+          dashboardResult.reason instanceof Error
+            ? dashboardResult.reason.message
+            : 'Unable to load dashboard overview.',
+        );
+      }
       setOrgCount(val(r0 as PromiseSettledResult<Awaited<ReturnType<typeof listOrganisations>>>, []).length);
       setEmpCount(val(r1 as PromiseSettledResult<Awaited<ReturnType<typeof listEmployees>>>, []).length);
       setCampaigns(val(r2 as PromiseSettledResult<Awaited<ReturnType<typeof campaignsApiReal.list>>>, []));
@@ -184,7 +255,9 @@ export function PhauseDashboard() {
   }, [navigate, isAdmin]);
 
   // derived numbers
-  const activeCampaigns = campaigns.filter((c) => c.status === 'running').length;
+  const activeCampaigns = overview?.campaigns.active ?? campaigns.filter((c) => c.status === 'running').length;
+  const totalCampaigns = overview?.campaigns.total ?? campaigns.length;
+  const totalEmployees = overview?.employees.total ?? empCount;
   const avgRisk = riskScores.length
     ? Math.round(riskScores.reduce((s, r) => s + (r.riskScore ?? 0), 0) / riskScores.length)
     : 0;
@@ -222,9 +295,16 @@ export function PhauseDashboard() {
   ];
 
   // campaign status counts for mini bar
-  const statusCounts = (['draft', 'scheduled', 'running', 'completed', 'cancelled'] as const).map((s) => ({
-    status: s,
-    count: campaigns.filter((c) => c.status === s).length,
+  const statusCounts = (['draft', 'scheduled', 'running', 'completed', 'cancelled'] as const).map((status) => ({
+    status,
+    count:
+      status === 'draft'
+        ? overview?.campaigns.draft ?? campaigns.filter((campaign) => campaign.status === status).length
+        : status === 'running'
+          ? overview?.campaigns.active ?? campaigns.filter((campaign) => campaign.status === status).length
+          : status === 'completed'
+            ? overview?.campaigns.completed ?? campaigns.filter((campaign) => campaign.status === status).length
+            : campaigns.filter((campaign) => campaign.status === status).length,
   }));
   const recentCampaigns = [...campaigns].slice(0, 6);
 
@@ -264,7 +344,7 @@ export function PhauseDashboard() {
               <p className="pd-hero__sub">
                 {loading
                   ? 'Scanning campaigns, employees and phishing activity.'
-                  : `${empCount} employees monitored across ${campaigns.length} phishing simulation${campaigns.length === 1 ? '' : 's'}, ${activeCampaigns} running now.`}
+                  : `${totalEmployees} employees monitored across ${totalCampaigns} phishing simulation${totalCampaigns === 1 ? '' : 's'}, ${activeCampaigns} running now.`}
               </p>
               <div className="pd-hero__stats">
                 {heroStats.map((st) => (
@@ -282,12 +362,137 @@ export function PhauseDashboard() {
           {isAdmin && (
             <KpiCard label="Organisations" value={orgCount} icon={IC_ORG} loading={loading} tone="var(--cy-cyan)" art={<Globe color="var(--cy-cyan)" />} />
           )}
-          <KpiCard label="Employees" value={empCount} icon={IC_EMP} loading={loading} tone="var(--cy-magenta)" art={<NeuralNet color="var(--cy-magenta)" />} />
+          <KpiCard label="Employees" value={totalEmployees} icon={IC_EMP} loading={loading} tone="var(--cy-magenta)" art={<NeuralNet color="var(--cy-magenta)" />} />
           <KpiCard label="Active Campaigns" value={activeCampaigns} icon={IC_CAMP} loading={loading} tone="var(--cy-lime)" art={<PhishHook color="var(--cy-lime)" />}
-            sub={campaigns.length ? `${campaigns.length} total` : undefined} />
+            sub={totalCampaigns ? `${totalCampaigns} total` : undefined} />
           <KpiCard label="Avg. Risk Score" value={avgRisk} icon={IC_RISK} loading={loading} tone="var(--cy-red)" art={<RadarShield color="var(--cy-red)" />}
             sub={riskScores.length ? `${riskScores.length} employees` : undefined}
             spark={trendSpark} sparkColor="var(--ax-danger-500)" />
+
+          {overview && (
+            <section className="ax-card ax-col--12 pd-panel" role="region" aria-label="Organization dashboard summary">
+              <div className="ax-card__header">
+                <div className="ax-card__titles">
+                  <h2 className="ax-card__title">Organization overview</h2>
+                  <p className="ax-card__subtitle">Live activity, plan usage, and shortcuts for your workspace</p>
+                </div>
+                <span className="pd-live"><i />Live data</span>
+              </div>
+
+              <div className="ax-card__body" style={{ display: 'grid', gap: 'var(--ax-space-5)', paddingTop: 0 }}>
+                <div className="pd-overview-grid">
+                  <article className="pd-overview-card">
+                    <span className="pd-overview-card__eyebrow">Campaigns</span>
+                    <strong className="pd-overview-card__total">{overview.campaigns.total.toLocaleString()}</strong>
+                    <div className="pd-overview-card__details">
+                      <span><i className="pd-overview-dot pd-overview-dot--active" />{overview.campaigns.active} active</span>
+                      <span><i className="pd-overview-dot pd-overview-dot--draft" />{overview.campaigns.draft} draft</span>
+                      <span><i className="pd-overview-dot pd-overview-dot--complete" />{overview.campaigns.completed} completed</span>
+                    </div>
+                  </article>
+
+                  <article className="pd-overview-card">
+                    <span className="pd-overview-card__eyebrow">People & content</span>
+                    <div className="pd-overview-card__pair">
+                      <div><strong>{overview.employees.total.toLocaleString()}</strong><span>Employees</span></div>
+                      <div><strong>{overview.templates.total.toLocaleString()}</strong><span>Templates</span></div>
+                      <div><strong>{overview.reports.total.toLocaleString()}</strong><span>Reports</span></div>
+                    </div>
+                  </article>
+
+                  <article className="pd-overview-card">
+                    <span className="pd-overview-card__eyebrow">Simulation activity</span>
+                    <strong className="pd-overview-card__total">{overview.events.total.toLocaleString()}<small> events</small></strong>
+                    <div className="pd-overview-card__details">
+                      <span>{overview.events.opens.toLocaleString()} opens</span>
+                      <span>{overview.events.clicks.toLocaleString()} clicks</span>
+                      <span>{overview.events.submissions.toLocaleString()} submissions</span>
+                    </div>
+                  </article>
+
+                  <article className="pd-overview-card pd-overview-card--subscription">
+                    <span className="pd-overview-card__eyebrow">Subscription</span>
+                    {overview.subscription ? (
+                      <>
+                        <strong className="pd-overview-card__total">{overview.subscription.planName || 'Plan'}</strong>
+                        <div className="pd-overview-card__details">
+                          <span className="pd-overview-status">{formatStatus(overview.subscription.status)}</span>
+                          <span>Renews / ends {formatEndDate(overview.subscription.endDate)}</span>
+                        </div>
+                      </>
+                    ) : (
+                      <strong className="pd-overview-card__total">No active plan</strong>
+                    )}
+                  </article>
+                </div>
+
+                {overview.usage && (
+                  <section className="pd-usage" aria-label="Plan usage">
+                    <div className="pd-usage__heading">
+                      <div>
+                        <h3>Plan usage</h3>
+                        <p>Current usage compared with your plan limits</p>
+                      </div>
+                      <Link className="ax-btn ax-btn--secondary ax-btn--sm" to="/billing">Manage plan</Link>
+                    </div>
+                    <div className="pd-usage__grid">
+                      {[
+                        {
+                          label: 'Campaigns',
+                          used: overview.usage.usedCampaigns,
+                          max: overview.usage.maxCampaigns,
+                          remaining: overview.usage.remainingCampaigns,
+                        },
+                        {
+                          label: 'Users',
+                          used: overview.usage.usedUsers,
+                          max: overview.usage.maxUsers,
+                          remaining: overview.usage.remainingUsers,
+                        },
+                      ].map((item) => {
+                        const percent = item.max > 0
+                          ? Math.min(100, Math.max(0, item.used / item.max * 100))
+                          : 0;
+                        return (
+                          <div className="pd-usage__item" key={item.label}>
+                            <div className="pd-usage__labels">
+                              <strong>{item.label}</strong>
+                              <span>{item.used.toLocaleString()} of {item.max > 0 ? item.max.toLocaleString() : 'Unlimited'}</span>
+                            </div>
+                            <div className="pd-usage__track" role="progressbar" aria-label={`${item.label} usage`} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+                              <span style={{ width: `${percent}%` }} />
+                            </div>
+                            <span className="pd-usage__remaining">{item.remaining.toLocaleString()} remaining</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+
+                {overview.pages.length > 0 && (
+                  <nav className="pd-shortcuts" aria-label="Dashboard shortcuts">
+                    <div className="pd-shortcuts__heading">
+                      <h3>Quick access</h3>
+                      <span>{overview.pages.length} workspace areas</span>
+                    </div>
+                    <div className="pd-shortcuts__grid">
+                      {overview.pages.map((page) => (
+                        <Link className="pd-shortcut" to={page.path} key={`${page.path}-${page.name}`}>
+                          <span className="pd-shortcut__icon" aria-hidden="true">{page.icon.slice(0, 1).toUpperCase()}</span>
+                          <span className="pd-shortcut__copy">
+                            <strong>{page.name}</strong>
+                            <span>{page.description}</span>
+                          </span>
+                          <span className="pd-shortcut__arrow" aria-hidden="true">→</span>
+                        </Link>
+                      ))}
+                    </div>
+                  </nav>
+                )}
+              </div>
+            </section>
+          )}
 
           {/* ── HUMAN RISK ANALYTICS (12 cols) ────────────────────────────── */}
           <section className="ax-card--chart ax-col--12 pd-panel" role="region" aria-label="Activity and engagement overview">

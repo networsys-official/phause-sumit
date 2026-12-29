@@ -116,6 +116,208 @@
   box-shadow: 0 0 0 1px color-mix(in oklch, var(--pd-c) 45%, transparent), 0 0 18px -2px color-mix(in oklch, var(--pd-c) 60%, transparent); }
 .pd-kpi .ax-kpi__value { letter-spacing: -0.02em; text-shadow: 0 0 18px color-mix(in oklch, var(--pd-c) 40%, transparent); }
 
+/* Dashboard endpoint summary, quota and navigation cards */
+.pd-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--ax-space-3, 12px);
+}
+.pd-overview-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-lg);
+  background: color-mix(in oklch, var(--ax-surface) 86%, var(--cy-cyan) 4%);
+}
+.pd-overview-card__eyebrow {
+  color: var(--ax-text-subtle);
+  font-size: var(--ax-text-xs);
+  font-weight: 650;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.pd-overview-card__total {
+  color: var(--ax-text-strong);
+  font-size: clamp(1.2rem, 2vw, 1.65rem);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.pd-overview-card__total small {
+  color: var(--ax-text-muted);
+  font-size: var(--ax-text-sm);
+  font-weight: 500;
+}
+.pd-overview-card__details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  color: var(--ax-text-muted);
+  font-size: var(--ax-text-xs);
+}
+.pd-overview-card__details > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.pd-overview-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.pd-overview-dot--active { background: var(--cy-lime); }
+.pd-overview-dot--draft { background: var(--ax-text-subtle); }
+.pd-overview-dot--complete { background: var(--ax-viz-emerald); }
+.pd-overview-card__pair {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: auto;
+}
+.pd-overview-card__pair > div {
+  display: grid;
+  gap: 3px;
+}
+.pd-overview-card__pair strong {
+  color: var(--ax-text-strong);
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+}
+.pd-overview-card__pair span {
+  color: var(--ax-text-muted);
+  font-size: var(--ax-text-xs);
+}
+.pd-overview-status {
+  padding: 3px 8px;
+  border: 1px solid color-mix(in oklch, var(--cy-lime) 35%, var(--ax-border));
+  border-radius: 99px;
+  background: color-mix(in oklch, var(--cy-lime) 10%, transparent);
+  color: var(--cy-lime);
+  font-weight: 650;
+  text-transform: capitalize;
+}
+.pd-usage,
+.pd-shortcuts {
+  display: grid;
+  gap: 14px;
+}
+.pd-usage__heading,
+.pd-shortcuts__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pd-usage__heading h3,
+.pd-shortcuts__heading h3 {
+  margin: 0;
+  color: var(--ax-text-strong);
+  font-size: var(--ax-text-md);
+}
+.pd-usage__heading p {
+  margin: 3px 0 0;
+  color: var(--ax-text-muted);
+  font-size: var(--ax-text-xs);
+}
+.pd-usage__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+}
+.pd-usage__item {
+  display: grid;
+  gap: 7px;
+}
+.pd-usage__labels {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--ax-text-muted);
+  font-size: var(--ax-text-xs);
+}
+.pd-usage__labels strong { color: var(--ax-text-strong); }
+.pd-usage__track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--ax-surface-subtle);
+}
+.pd-usage__track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--cy-cyan), var(--cy-magenta));
+  transition: width .4s ease;
+}
+.pd-usage__remaining {
+  color: var(--ax-text-subtle);
+  font-size: var(--ax-text-2xs);
+}
+.pd-shortcuts__heading > span {
+  color: var(--ax-text-subtle);
+  font-size: var(--ax-text-xs);
+}
+.pd-shortcuts__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+.pd-shortcut {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  padding: 11px;
+  border: 1px solid var(--ax-border);
+  border-radius: var(--ax-radius-md);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color .18s ease, background .18s ease, transform .18s ease;
+}
+.pd-shortcut:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in oklch, var(--cy-cyan) 55%, var(--ax-border));
+  background: color-mix(in oklch, var(--cy-cyan) 6%, var(--ax-surface));
+}
+.pd-shortcut__icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  place-items: center;
+  border-radius: 9px;
+  background: color-mix(in oklch, var(--cy-cyan) 13%, transparent);
+  color: var(--cy-cyan);
+  font-size: var(--ax-text-sm);
+  font-weight: 750;
+}
+.pd-shortcut__copy {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.pd-shortcut__copy strong {
+  color: var(--ax-text-strong);
+  font-size: var(--ax-text-xs);
+}
+.pd-shortcut__copy > span {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ax-text-subtle);
+  font-size: 10px;
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.pd-shortcut__arrow {
+  margin-inline-start: auto;
+  color: var(--ax-text-subtle);
+}
+
 /* ── panels ──────────────────────────────────────────────────────────────── */
 .pd-panel {
   position: relative; min-width: 0; overflow: hidden; isolation: isolate;
@@ -204,16 +406,20 @@
 /* ── responsive ──────────────────────────────────────────────────────────── */
 @media (max-width: 1024px) {
   .pd-root .ax-col--8, .pd-root .ax-col--6, .pd-root .ax-col--4 { grid-column: 1 / -1; }
+  .pd-overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
   .pd-hero { grid-template-columns: 1fr; }
   .pd-hero__art { position: absolute; right: -8%; top: -6%; width: 60%; height: 70%; opacity: .28; }
   .pd-stat { flex: 1 1 calc(50% - 10px); }
   .pd-strip { padding-top: 8px; }
+  .pd-shortcuts__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
   .pd-kpi__scan { display: none; }
   .pd-panel__art { opacity: .2; width: 70%; }
+  .pd-usage__grid { grid-template-columns: 1fr; }
+  .pd-shortcuts__grid { grid-template-columns: 1fr; }
 }
 
 /* ── accessibility: stop all motion ──────────────────────────────────────── */
