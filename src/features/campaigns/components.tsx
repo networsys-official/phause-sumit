@@ -341,8 +341,82 @@ export function CampaignTable({
   );
 }
 
-export function CampaignReview({ input }: { input: CreateCampaignInput }) {
-  return <section className="ax-card" role="region" aria-label="Campaign review"><div className="ax-card__header"><div className="ax-card__titles"><span className="ax-card__eyebrow">Review</span><h2 className="ax-card__title">Campaign configuration</h2></div></div><dl className="ax-card__body" style={{ display: 'grid', gap: 'var(--ax-space-3)', margin: 0 }}>{[['Name', input.name], ['Target mode', input.targetMode], ['Target segment', input.targetSegment], ['Sample', input.targetSamplePercent === null ? 'Not set' : `${input.targetSamplePercent}%`], ['Stagger window', `${input.staggerWindowMinutes} minutes`], ['Schedule', input.scheduledAt ? new Date(input.scheduledAt).toLocaleString() : 'Send immediately']].map(([label, value]) => <div key={label} className="ax-cluster" style={{ justifyContent: 'space-between', gap: 'var(--ax-space-4)' }}><dt style={{ color: 'var(--ax-text-muted)' }}>{label}</dt><dd style={{ margin: 0, color: 'var(--ax-text-strong)' }}>{value}</dd></div>)}</dl></section>;
+export function CampaignEmailPreview({ template, compact = false }: {
+  template: CampaignTemplate;
+  compact?: boolean;
+}) {
+  const htmlBody = template.htmlBody
+    ?.replaceAll('{{tracking_link}}', '#preview-link')
+    .replaceAll('{{tracking_pixel}}', 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=');
+
+  const previewDocument = htmlBody
+    ? `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:"><meta name="viewport" content="width=device-width, initial-scale=1"><style>*,*::before,*::after{box-sizing:border-box}body{margin:0;padding:20px;color:#293241;background:#fff;font:14px/1.55 Arial,Helvetica,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}</style></head><body>${htmlBody}</body></html>`
+    : '';
+
+  return (
+    <div className={`campaign-email-preview${compact ? ' campaign-email-preview--compact' : ''}`}>
+      <div className="campaign-email-preview__heading">
+        <span className="campaign-email-preview__icon" aria-hidden="true">✉</span>
+        <div>
+          <strong>{template.name || 'Campaign email'}</strong>
+          <span>{template.subject || 'No subject provided'}</span>
+        </div>
+      </div>
+      {previewDocument ? (
+        <iframe
+          title={`${template.name || 'Campaign'} email preview`}
+          srcDoc={previewDocument}
+          sandbox=""
+          referrerPolicy="no-referrer"
+        />
+      ) : (
+        <div className="campaign-email-preview__empty">
+          This template does not include an HTML preview.
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function CampaignReview({ input, template }: {
+  input: CreateCampaignInput;
+  template?: CampaignTemplate;
+}) {
+  const rows = [
+    ['Campaign name', input.name || 'Untitled campaign'],
+    ['Audience', input.targetMode === 'all'
+      ? 'All matching employees'
+      : input.targetMode === 'percentage'
+        ? `${input.targetSamplePercent ?? 'Set sample'}% sample`
+        : input.targetSegment || 'Not specified'],
+    ['Sample size', input.targetMode === 'percentage'
+      ? `${input.targetSamplePercent ?? 'Set sample'}%`
+      : input.targetMode === 'all' ? 'Full audience' : 'Not sampled'],
+    ['Delivery window', input.staggerWindowMinutes ? `${input.staggerWindowMinutes} minutes` : 'Send as quickly as possible'],
+    ['Start time', input.scheduledAt ? new Date(input.scheduledAt).toLocaleString() : 'Immediately'],
+  ];
+
+  return (
+    <section className="campaign-review ax-card" role="region" aria-label="Campaign summary">
+      <div className="ax-card__header">
+        <div className="ax-card__titles">
+          <span className="ax-card__eyebrow">Live summary</span>
+          <h2 className="ax-card__title">Campaign at a glance</h2>
+        </div>
+      </div>
+      <div className="ax-card__body" style={{ display: 'grid', gap: 'var(--ax-space-4)' }}>
+        {template && <CampaignEmailPreview template={template} compact />}
+        <dl className="campaign-review__details">
+          {rows.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </section>
+  );
 }
 
 export function ConfirmDialog({ title, body, confirmLabel, onCancel, onConfirm }: { title: string; body: ReactNode; confirmLabel: string; onCancel: () => void; onConfirm: () => void }) {

@@ -4,7 +4,6 @@ import { PageHead } from '../../components/shell/PageHead';
 import { useCampaignStore } from '../../stores/campaign.store';
 import type { Campaign, CampaignStatus } from '../../features/campaigns/types';
 import { CampaignTable, ConfirmDialog } from '../../features/campaigns/components';
-import { ApiError } from '../../api/client';
 import { useToastFeedback } from '../../hooks/useToastFeedback';
 
 export function CampaignList() {
@@ -15,17 +14,12 @@ export function CampaignList() {
     templates,
     load,
     isLoading,
-    dispatchCampaign,
     deleteCampaign,
   } = useCampaignStore();
 
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<CampaignStatus | 'all'>('all');
   const [templateId, setTemplateId] = useState('all');
-
-  const [dispatchTarget, setDispatchTarget] = useState<Campaign | null>(null);
-  const [dispatching, setDispatching] = useState(false);
-  const [dispatchError, setDispatchError] = useToastFeedback('', 'error');
 
   const [deleteTarget, setDeleteTarget] = useState<Campaign | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -48,40 +42,6 @@ export function CampaignList() {
 
     return matchesSearch && matchesStatus && matchesTemplate;
   }), [campaigns, search, status, templateId]);
-
-  const handleDispatch = async () => {
-    if (!dispatchTarget) return;
-
-    setDispatching(true);
-    setDispatchError('');
-
-    try {
-      await dispatchCampaign(dispatchTarget.id);
-      setDispatchTarget(null);
-    } catch (err) {
-      const responseMessage =
-        err instanceof ApiError &&
-        err.body &&
-        typeof err.body === 'object' &&
-        'message' in err.body
-          ? err.body.message
-          : undefined;
-
-      setDispatchError(
-        typeof responseMessage === 'string'
-          ? responseMessage
-          : Array.isArray(responseMessage)
-            ? responseMessage.join(' ')
-            : err instanceof Error
-              ? err.message
-              : 'Unable to dispatch campaign.',
-      );
-
-      await load();
-    } finally {
-      setDispatching(false);
-    }
-  };
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
@@ -443,24 +403,10 @@ export function CampaignList() {
           onStatus={setStatus}
           onTemplate={setTemplateId}
           onView={(campaign) => navigate(`/campaigns/${campaign.id}`)}
-          onDispatch={(campaign) => setDispatchTarget(campaign)}
+          onDispatch={(campaign) => navigate(`/campaigns/${campaign.id}`, { state: { confirmDispatch: true } })}
           onDelete={setDeleteTarget}
         />
       </div>
-
-      {dispatchTarget && (
-        <ConfirmDialog
-          title={`Dispatch "${dispatchTarget.name}"?`}
-          body={
-            dispatchError
-              ? <span role="alert">{dispatchError}</span>
-              : 'This will send phishing simulation emails to all eligible employees in your organisation. This action cannot be undone.'
-          }
-          confirmLabel={dispatching ? 'Dispatching…' : 'Dispatch campaign'}
-          onCancel={() => setDispatchTarget(null)}
-          onConfirm={() => void handleDispatch()}
-        />
-      )}
 
       {deleteTarget && (
         <ConfirmDialog

@@ -5,6 +5,8 @@ export interface CampaignTemplate {
   id: string;
   name: string;
   subject: string;
+  htmlBody?: string;
+  textBody?: string;
 }
 
 export interface CampaignTargeting {

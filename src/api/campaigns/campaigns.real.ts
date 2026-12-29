@@ -89,6 +89,8 @@ function adaptTemplate(raw: Record<string, unknown>): CampaignTemplate {
     id:      String(raw.id ?? ''),
     name:    String(raw.name ?? ''),
     subject: String(raw.subject ?? ''),
+    htmlBody: String(raw.htmlBody ?? raw.html_body ?? raw.body ?? ''),
+    textBody: String(raw.textBody ?? raw.text_body ?? ''),
   };
 }
  
