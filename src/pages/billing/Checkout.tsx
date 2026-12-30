@@ -13,11 +13,14 @@ import { PageHead } from '../../components/shell/PageHead';
 import {
   listBillingPlans,
   getCurrentSubscription,
-  changeBillingPlan,
+  listPaymentGateways,
+  upgradeWithProvider,
+  type PaymentProvider,
   type BillingPlan,
   type Subscription,
 } from '../../api/billing/billing.api';
 import { useToastFeedback } from '../../hooks/useToastFeedback';
+import { PaymentGatewayChooser } from './PaymentGatewayChooser';
 
 
 // ── Icons ─────────────────────────────────────────────────────────────────────
@@ -231,6 +234,8 @@ export function BillingCheckout() {
   const [sub, setSub]                 = useState<Subscription | null>(null);
   const [loading, setLoading]         = useState(true);
   const [checkingOut, setCheckingOut] = useState<string | null>(null);
+  const [selectedPlan, setSelectedPlan] = useState<BillingPlan | null>(null);
+  const [providers, setProviders]     = useState<PaymentProvider[]>([]);
   const [, setToast] = useToastFeedback('', 'auto');
   const [, setLoadError] = useToastFeedback('', 'error');
 
@@ -250,26 +255,27 @@ export function BillingCheckout() {
       .finally(() => setLoading(false));
   }, []);
 
+  useEffect(() => {
+    listPaymentGateways()
+      .then(setProviders)
+      .catch((error) => setLoadError(error instanceof Error ? error.message : 'Unable to load payment methods.'));
+  }, []);
+
   function showToast(msg: string) {
     setToast(msg);
     setTimeout(() => setToast(''), 4000);
   }
 
-  async function handleUpgrade(plan: BillingPlan) {
+  async function handleUpgrade(plan: BillingPlan, provider: PaymentProvider) {
     setCheckingOut(plan.id);
     try {
-      const change = await changeBillingPlan(plan.id);
-      if (change.url) {
-        window.location.href = change.url;
+      const url = await upgradeWithProvider(plan.id, provider, sub);
+      if (url) {
+        window.location.href = url;
         return;
       }
-      const response = await getCurrentSubscription();
-      setSub(response.subscription);
-      showToast(
-        response.subscription?.planId === plan.id
-          ? `Subscription changed to "${plan.name}" successfully.`
-          : `Change to "${plan.name}" requested. It applies once payment is confirmed.`,
-      );
+      showToast(`Change to "${plan.name}" requested. It applies once payment is confirmed.`);
+      setSelectedPlan(null);
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Failed to change the subscription plan.');
     } finally {
@@ -288,6 +294,16 @@ export function BillingCheckout() {
 
   return (
     <>
+      {selectedPlan && (
+        <PaymentGatewayChooser
+          planName={selectedPlan.name}
+          providers={providers}
+          checkingOut={checkingOut === selectedPlan.id}
+          currentProvider={isActiveSubscription && sub!.gatewaySubscriptionId ? sub!.gatewayProvider : null}
+          onChoose={(provider) => void handleUpgrade(selectedPlan, provider)}
+          onClose={() => setSelectedPlan(null)}
+        />
+      )}
       {/* ── Page header ───────────────────────────────────────────────── */}
       <PageHead
         title="Choose a Plan"
@@ -341,7 +357,7 @@ export function BillingCheckout() {
               plan={p}
               isCurrent={p.id === currentPlanId}
               currentPrice={currentPlanPrice}
-              onUpgrade={(plan) => void handleUpgrade(plan)}
+              onUpgrade={setSelectedPlan}
               checkingOut={checkingOut}
             />
           ))}

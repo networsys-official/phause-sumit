@@ -10,12 +10,15 @@ export function PaymentGatewayChooser({
   planName,
   providers,
   checkingOut,
+  currentProvider,
   onChoose,
   onClose,
 }: {
   planName: string;
   providers: PaymentProvider[];
   checkingOut: boolean;
+  /** Gateway of the active paid subscription, if there is one. */
+  currentProvider?: string | null;
   onChoose: (provider: PaymentProvider) => void;
   onClose: () => void;
 }) {
@@ -56,6 +59,12 @@ export function PaymentGatewayChooser({
           </button>
         </div>
         <div className="ax-card__body" style={{ display: 'grid', gap: 'var(--ax-space-3)' }}>
+          {currentProvider && (
+            <p style={{ margin: 0, color: 'var(--ax-text-muted)', fontSize: 'var(--ax-text-sm)' }}>
+              Choosing a different method starts a new subscription at the full price today.
+              Your current one is cancelled once the new payment is confirmed.
+            </p>
+          )}
           {providers.map((provider) => (
             <button
               key={provider}

@@ -321,6 +321,24 @@ export async function changeBillingPlan(
   };
 }
 
+/**
+ * Upgrade through the chosen gateway. The current gateway revises the existing
+ * subscription; any other gateway starts a new checkout. Returns the payment
+ * page to visit, or nothing when no redirect is needed.
+ */
+export async function upgradeWithProvider(
+  planId: string,
+  provider: PaymentProvider,
+  current: { gatewayProvider?: string | null; gatewaySubscriptionId?: string | null; status?: string } | null,
+): Promise<string | undefined> {
+  if (current?.status === 'active' && current.gatewaySubscriptionId && current.gatewayProvider === provider) {
+    return (await changeBillingPlan(planId)).url;
+  }
+  const session = await createCheckoutSession(planId, provider);
+  if (!session.url) throw new Error(`No checkout URL returned by ${provider}.`);
+  return session.url;
+}
+
 export async function selectFreeBillingPlan(planId: string): Promise<void> {
   await apiClient.post('/api/subscriptions/select-plan', getAppToken, { planId });
 }

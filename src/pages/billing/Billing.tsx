@@ -13,7 +13,9 @@ import {
   listAdminBillingPlans,
   createBillingPlan,
   deleteBillingPlan,
-  changeBillingPlan,
+  listPaymentGateways,
+  upgradeWithProvider,
+  type PaymentProvider,
   type BillingPlan,
 } from '../../api/billing/billing.api';
 import { apiClient, ApiError } from '../../api/client';
@@ -21,6 +23,7 @@ import { useApiErrorHandler } from '../../hooks/useApiErrorHandler';
 import { useAuthStore, getAppToken, getAdminToken } from '../../stores/auth.store';
 import { ShieldCheck, Trash2 } from 'lucide-react';
 import { useToastFeedback } from '../../hooks/useToastFeedback';
+import { PaymentGatewayChooser } from './PaymentGatewayChooser';
 
 
 type FeatureValue = boolean | number | string;
@@ -735,6 +738,8 @@ export function Billing() {
   const [planToDelete, setPlanToDelete] = useState<AdminPlan | null>(null);
   const [deletingPlanId, setDeletingPlanId] = useState<string | null>(null);
   const [changingPlanId, setChangingPlanId] = useState<string | null>(null);
+  const [selectedPlan, setSelectedPlan] = useState<AdminPlan | null>(null);
+  const [providers, setProviders] = useState<PaymentProvider[]>([]);
   const [, setToast] = useToastFeedback('', 'auto');
   const [, setLoadError] = useToastFeedback('', 'error');
   const handleApiError = useApiErrorHandler();
@@ -804,33 +809,31 @@ export function Billing() {
     }
   }
 
-  async function handleUpgradePlan(plan: AdminPlan) {
+  useEffect(() => {
+    if (canEditPlans) return;
+    listPaymentGateways()
+      .then(setProviders)
+      .catch((error) => setLoadError(error instanceof Error ? error.message : 'Unable to load payment methods.'));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canEditPlans]);
+
+  function handleUpgradePlan(plan: AdminPlan) {
     if (changingPlanId || isPlanDowngrade(plan)) return;
+    setSelectedPlan(plan);
+  }
+
+  async function handleGatewayChoice(plan: AdminPlan, provider: PaymentProvider) {
     setChangingPlanId(plan.id);
     try {
-      const change = await changeBillingPlan(plan.id);
-      if (change.url) {
-        window.location.href = change.url;
+      const url = await upgradeWithProvider(plan.id, provider, sub);
+      if (url) {
+        window.location.href = url;
         return;
       }
-      const response = await apiClient.get<CurrentSubscriptionApiResponse>(
-        '/api/subscriptions/current',
-        getAppToken,
-      );
-      setSub(normalizeCurrentSubscription(response));
-      showToast(
-        normalizeCurrentSubscription(response)?.planId === plan.id
-          ? `Subscription changed to "${plan.name}" successfully.`
-          : `Change to "${plan.name}" requested. It applies once payment is confirmed.`,
-      );
+      showToast(`Change to "${plan.name}" requested. It applies once payment is confirmed.`);
+      setSelectedPlan(null);
     } catch (error) {
-      const message =
-        error instanceof ApiError
-          ? error.message
-          : error instanceof Error
-            ? error.message
-            : 'Unable to change your subscription plan.';
-      showToast(message);
+      showToast(error instanceof Error ? error.message : 'Unable to change your subscription plan.');
     } finally {
       setChangingPlanId(null);
     }
@@ -1290,6 +1293,16 @@ const BILLING_STYLES = `
 
   return <>
     <style>{BILLING_STYLES}</style>
+    {selectedPlan && (
+      <PaymentGatewayChooser
+        planName={selectedPlan.name}
+        providers={providers}
+        checkingOut={changingPlanId === selectedPlan.id}
+        currentProvider={sub?.status === 'active' && sub.gatewaySubscriptionId ? sub.gatewayProvider : null}
+        onChoose={(provider) => void handleGatewayChoice(selectedPlan, provider)}
+        onClose={() => setSelectedPlan(null)}
+      />
+    )}
     {showCreate && <CreatePlanModal onClose={() => setShowCreate(false)} onSave={onPlanCreated} />}
     {editingPlan && canEditPlans && <PlanEditorModal plan={editingPlan} onClose={() => setEditingPlan(null)} onSaved={onPlanUpdated} />}
     <PageHead title="Billing & Plans" subtitle="Manage your subscription and available billing plans." actions={canEditPlans ? <button type="button" className="ax-btn ax-btn--secondary" onClick={() => setShowCreate(true)}>{IC_PLUS}<span className="ax-btn__label">Create Plan</span></button> : undefined} />
