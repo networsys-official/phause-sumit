@@ -258,10 +258,18 @@ export function BillingCheckout() {
   async function handleUpgrade(plan: BillingPlan) {
     setCheckingOut(plan.id);
     try {
-      await changeBillingPlan(plan.id);
+      const change = await changeBillingPlan(plan.id);
+      if (change.url) {
+        window.location.href = change.url;
+        return;
+      }
       const response = await getCurrentSubscription();
       setSub(response.subscription);
-      showToast(`Subscription changed to "${plan.name}" successfully.`);
+      showToast(
+        response.subscription?.planId === plan.id
+          ? `Subscription changed to "${plan.name}" successfully.`
+          : `Change to "${plan.name}" requested. It applies once payment is confirmed.`,
+      );
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Failed to change the subscription plan.');
     } finally {

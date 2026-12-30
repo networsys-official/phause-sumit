@@ -305,8 +305,20 @@ export async function createCheckoutSession(
   };
 }
 
-export async function changeBillingPlan(planId: string): Promise<void> {
-  await apiClient.post('/api/subscriptions/change-plan', getAppToken, { planId });
+/**
+ * PayPal returns an approval `url` the subscriber must visit; Razorpay returns
+ * `status: 'change_requested'`. In both cases the plan has not changed yet.
+ */
+export async function changeBillingPlan(
+  planId: string,
+): Promise<{ url?: string; status?: string }> {
+  const raw = await apiClient.post<Record<string, unknown> | null>(
+    '/api/subscriptions/change-plan', getAppToken, { planId },
+  );
+  return {
+    url: typeof raw?.url === 'string' ? raw.url : undefined,
+    status: typeof raw?.status === 'string' ? raw.status : undefined,
+  };
 }
 
 export async function selectFreeBillingPlan(planId: string): Promise<void> {
