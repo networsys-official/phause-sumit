@@ -65,19 +65,19 @@ export function PaymentGatewayChooser({
               Your current one is cancelled once the new payment is confirmed.
             </p>
           )}
-          {providers.map((provider) => (
+          {(Object.keys(GATEWAY_LABELS) as PaymentProvider[]).map((provider) => (
             <button
               key={provider}
               type="button"
               className="ax-btn ax-btn--secondary"
-              disabled={checkingOut}
+              disabled={checkingOut || !providers.includes(provider)}
               onClick={() => onChoose(provider)}
               style={{ justifyContent: 'flex-start', minHeight: 64, textAlign: 'left' }}
             >
               <span style={{ display: 'grid', gap: 3 }}>
                 <strong>{GATEWAY_LABELS[provider].name}</strong>
                 <span style={{ color: 'var(--ax-text-muted)', fontSize: 'var(--ax-text-xs)' }}>
-                  {GATEWAY_LABELS[provider].detail}
+                  {providers.includes(provider) ? GATEWAY_LABELS[provider].detail : 'Not available yet.'}
                 </span>
               </span>
             </button>
