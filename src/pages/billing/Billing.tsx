@@ -808,13 +808,21 @@ export function Billing() {
     if (changingPlanId || isPlanDowngrade(plan)) return;
     setChangingPlanId(plan.id);
     try {
-      await changeBillingPlan(plan.id);
+      const change = await changeBillingPlan(plan.id);
+      if (change.url) {
+        window.location.href = change.url;
+        return;
+      }
       const response = await apiClient.get<CurrentSubscriptionApiResponse>(
         '/api/subscriptions/current',
         getAppToken,
       );
       setSub(normalizeCurrentSubscription(response));
-      showToast(`Subscription changed to "${plan.name}" successfully.`);
+      showToast(
+        normalizeCurrentSubscription(response)?.planId === plan.id
+          ? `Subscription changed to "${plan.name}" successfully.`
+          : `Change to "${plan.name}" requested. It applies once payment is confirmed.`,
+      );
     } catch (error) {
       const message =
         error instanceof ApiError
